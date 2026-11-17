@@ -24,8 +24,10 @@ model_input_spec <- function(config) {
   dates <- c(
     "dementia_index_date", "earliest_4", "merged_death",
     unname(date_flags),
-    paste0(prefixes, "_pre_dem_eventdate"),
-    paste0(prefixes, "_post_dem_eventdate")
+    if (length(prefixes)) c(
+      paste0(prefixes, "_pre_dem_eventdate"),
+      paste0(prefixes, "_post_dem_eventdate")
+    )
   )
   numbers <- c("b2_flag", "age_at_dementia_index", unname(config$numeric_fields))
   columns <- c(
@@ -105,7 +107,7 @@ prepare_data <- function(data, config) {
     data[[name]] <- as.integer(!is.na(data[[date_flags[[name]]]]))
   }
   data$followup <- as.numeric(end - index)
-  data$death_event <- as.integer(!is.na(death) & death <= end)
+  data$death_event <- as.integer(!is.na(death) & death == end)
   attr(data, "age_centre") <- age_mean
   data
 }
@@ -158,11 +160,11 @@ comparison_data <- function(endpoint, outcome, comparison) {
   )
   contrasts(subset$exposure) <- stats::contr.treatment(c("A", comparison))
   risk <- subset$eligible
-  # Keep genuine index-day deaths, and exclude zero-time censoring.
-  if (outcome$method == "cox") {
-    risk <- risk & (subset$time > 0 |
-      (outcome$family == "death" & subset$event == 1))
+  if (outcome$family == "death") {
+    # Exclude index-day deaths; retain zero-time censoring in the cohort.
+    risk <- risk & !(subset$time == 0 & subset$event == 1)
   }
+  # Nonfatal analyses retain day-zero exits, including index-day death.
   list(
     data = subset, include = risk,
     candidates = subset[risk, , drop = FALSE]

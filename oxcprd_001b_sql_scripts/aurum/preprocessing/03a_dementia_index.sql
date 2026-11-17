@@ -82,7 +82,8 @@ WITH
       CASE
         WHEN s.source_dataset IN ('cprd', 'hes')
         AND e.eventdate >= p.latest_2
-        -- remember that we may need to remove patients that have dementia incidence and death same day for fitting models?
+        -- remember that we may need to remove patients that have dementia incidence and death same day for fitting models?? 
+        -- yes: analysis plan defines this as a precohort entry event.
         AND e.eventdate <= p.earliest_4 THEN 1
         ELSE 0
       END AS index_date_record_eligible
