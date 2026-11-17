@@ -1,0 +1,32 @@
+%% Counts transcribed from population_flow_diagram.sql; exclusions are differences.
+%% Step 6 is a net change: its OR clause retains all alcohol-related dementia.
+%% Confirmed by SQL: 33,288 have no alcohol recording before the final year.
+%%{init: {"theme": "base", "themeVariables": {"background": "#ffffff", "primaryTextColor": "#102c43", "lineColor": "#555555"}}}%%
+flowchart TB
+  P0["Alcohol and dementia / MCI source population<br/>n = 1,754,445"]
+  P1["Eligible patient candidates<br/>n = 1,353,809"]
+  P2["Eligible dementia index<br/>n = 788,168"]
+  P3["Accepted alcohol recording<br/>n = 757,184"]
+  P4["Alcohol record on or before dementia onset<br/>n = 728,555"]
+  P5["After reverse-causation rule<br/>Alcohol-related dementia retained regardless<br/>n = 711,320"]
+  P6["Final analysis population<br/>n = 520,031<br/><br/>non-alcohol-related dementia: non-drinker / trivial drinker = 452,598<br/>ARD broad: alcohol use disorder = 67,433<br/>ARD narrow: alcohol-related dementia = 11,834<br/>(B2 is included within B1)"]
+  X1["Excluded: 400,636<br/>Failed one or more patient eligibility criteria:<br/>practice time at least 12 months; English linked practice;<br/>acceptable flag; male / female; age and registration rules"]
+  X2["Excluded: 565,641<br/>No qualifying dementia index:<br/>dementia before age 100 and index within<br/>the specified observation window"]
+  X3["Excluded: 30,984<br/>No accepted, quality-checked alcohol recording<br/>Adult alcohol consumption or AUD / dependence;<br/>extreme values excluded"]
+  X4["Excluded: 28,629<br/>No alcohol record on or before dementia onset"]
+  X5["Net reduction: 17,235<br/>Maximum alcohol category increased in the year<br/>before dementia; alcohol-related dementia exempt"]
+  X6["Not retained in final analysis: 191,289<br/>Heavy drinker: 80,273<br/>Light-moderate drinker: 77,728<br/>No alcohol recording more than one year<br/>before dementia diagnosis: 33,288"]
+  P0 --> P1 --> P2 --> P3 --> P4 --> P5 --> P6
+  P0 --> X1
+  P1 --> X2
+  P2 --> X3
+  P3 --> X4
+  P4 --> X5
+  P5 --> X6
+  X1 ~~~ X2 ~~~ X3 ~~~ X4 ~~~ X5 ~~~ X6
+  classDef kept fill:#eaf3fb,stroke:#285a82,color:#102c43,stroke-width:1.5px;
+  classDef excluded fill:#fff2ee,stroke:#b76b55,color:#583025,stroke-width:1px;
+  classDef final fill:#e5f3ea,stroke:#347451,color:#153d27,stroke-width:2px;
+  class P0,P1,P2,P3,P4,P5 kept;
+  class X1,X2,X3,X4,X5,X6 excluded;
+  class P6 final;

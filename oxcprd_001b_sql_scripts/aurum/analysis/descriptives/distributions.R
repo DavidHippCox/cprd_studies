@@ -178,6 +178,52 @@ plot_distribution_page <- function(result, group) {
   invisible(result)
 }
 
+# Overlay distributions using the same bins and scales as the group pages.
+plot_distribution_overlay <- function(result, groups, name = "age") {
+  spec <- result$config$variables[[name]]
+  old <- graphics::par(no.readonly = TRUE)
+  on.exit(graphics::par(old))
+  graphics::par(mfrow = c(1, 1), mar = c(4.5, 4.8, 4, 1),
+    oma = c(2, 0, 0, 0), las = 1)
+  colours <- c(A = "#0072B2", B1 = "#D55E00", B2 = "#009E73")[groups]
+  line_types <- c(A = 1, B1 = 2, B2 = 3)[groups]
+  limits <- result$limits[[name]]
+  graphics::plot(NA_real_, NA_real_, type = "n",
+    xlim = limits$x, ylim = if (limits$y[2L] > 0) limits$y else c(0, 1),
+    xlab = spec$xlab, ylab = "Density",
+    main = paste(spec$label, paste(groups, collapse = " + "), sep = ": ")
+  )
+  for (group in groups) {
+    panel <- result$plots[[group]][[name]]
+    if (!is.null(panel$histogram)) {
+      plot(panel$histogram, add = TRUE, freq = FALSE,
+        col = grDevices::adjustcolor(colours[group], alpha.f = .18),
+        border = colours[group], lty = line_types[group])
+    }
+    if (!is.null(panel$density)) {
+      graphics::lines(panel$density, col = colours[group],
+        lty = line_types[group], lwd = 2)
+    }
+  }
+  counts <- vapply(groups, function(group) {
+    row <- result$summary[result$summary$group == group &
+      result$summary$variable == name, ]
+    row$n_observed
+  }, numeric(1))
+  graphics::legend("topright",
+    legend = paste0(groups, " (observed n = ", format(counts, big.mark = ","), ")"),
+    col = colours, lty = line_types, lwd = 2, bty = "n")
+  if (!any(counts > 0)) graphics::text(mean(limits$x), .5, "No observed values")
+  graphics::mtext("Each group is normalised separately. B2 is a subset of B1.",
+    side = 1, outer = TRUE, line = .5, cex = .8)
+  invisible(result)
+}
+
+# Retain the age-specific helper for saved results and existing callers.
+plot_age_distribution_overlay <- function(result, groups) {
+  plot_distribution_overlay(result, groups, "age")
+}
+
 save_distribution_plots <- function(result, output_dir) {
   ensure_output_directory(output_dir)
   grDevices::pdf(file.path(output_dir, "distributions.pdf"),
@@ -186,6 +232,14 @@ save_distribution_plots <- function(result, output_dir) {
   )
   on.exit(grDevices::dev.off())
   for (group in names(result$plots)) plot_distribution_page(result, group)
+  overlays <- list(c("A", "B1"), c("A", "B2"), c("A", "B1", "B2"))
+  for (name in names(result$config$variables)) {
+    for (groups in overlays) {
+      if (all(groups %in% names(result$plots))) {
+        plot_distribution_overlay(result, groups, name)
+      }
+    }
+  }
   invisible(output_dir)
 }
 
