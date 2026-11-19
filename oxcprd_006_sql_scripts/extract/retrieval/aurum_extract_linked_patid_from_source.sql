@@ -3,8 +3,6 @@
 -- analysis plan version: NA
 USE aurum_linked;
 
-CALL extract_linked_by_patid_to_table_default ('aurum_linkage_coverage_march_2026', 'aurum_oxcprd_006');
-
 CALL extract_linked_by_patid_to_table_default ('death_patient', 'aurum_oxcprd_006');
 
 CALL extract_linked_by_patid_to_table_default ('ethnicity_record', 'aurum_oxcprd_006');
@@ -64,3 +62,9 @@ SELECT
   *
 FROM
   aurum_linked.practice_imd;
+
+CREATE TABLE aurum_oxcprd_006.aurum_linkage_coverage_march_2026
+SELECT
+  *
+FROM
+  aurum_linked.aurum_linkage_coverage_march_2026;

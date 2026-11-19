@@ -38,8 +38,10 @@ ALTER TABLE aurum_oxcprd_006.antidepressant_patids
 ADD PRIMARY KEY (patid);
 
 /*
-patients with antideperssants 12 months after most recent registration: 6,039,138
+patients with antideperssants + criteria: 5,645,200
 */
+DROP TABLE IF EXISTS aurum_oxcprd_006.candidate_patids;
+
 CREATE TABLE aurum_oxcprd_006.candidate_patids AS
 SELECT
   ap.patid,
@@ -48,24 +50,20 @@ SELECT
 FROM
   aurum_oxcprd_006.antidepressant_patids AS ap
   INNER JOIN aurum_test.patient AS p ON p.patid = ap.patid
+  INNER JOIN aurum_linked.linkage_eligibility AS le ON le.patid = p.patid
 WHERE
   DATE_ADD(p.regstartdate, INTERVAL 12 MONTH) <= ap.max_issuedate
   -- assumes born on january first, may want to do interval 41 year. 
-  AND DATE_ADD(MAKEDATE(p.yob, 1), INTERVAL 40 YEAR) <= ap.max_issuedate;
-
-ALTER TABLE aurum_oxcprd_006.candidate_patids
-ADD PRIMARY KEY (patid);
-
-SELECT
-  COUNT(cp.patid)
-FROM
-  candidate_patids AS cp
-  INNER JOIN aurum_test.patient AS p ON cp.patid = p.patid
-  INNER JOIN aurum_linked.linkage_eligibility AS le ON le.patid = p.patid
-WHERE
-  p.acceptable = 1
+  AND DATE_ADD(MAKEDATE(p.yob, 1), INTERVAL 40 YEAR) <= ap.max_issuedate
+  -- acceptable for analysis
+  AND p.acceptable = 1
+  -- only regular patients 
   AND p.patienttypeid = 3
+  -- complete linkage for study
   AND le.hes_apc_e = 1
   AND le.ons_death_e = 1
   AND le.lsoa_e = 1
-  AND le.lsoa_e = 1;
+  AND le.hes_op_e = 1;
+
+ALTER TABLE aurum_oxcprd_006.candidate_patids
+ADD PRIMARY KEY (patid);
