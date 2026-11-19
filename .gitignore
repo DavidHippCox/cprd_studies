@@ -6,6 +6,9 @@ oxcprd_001b_sql_scripts/aurum/analysis/models/model_results
 /local/
 oxcprd_001b_sql_scripts/aurum/analysis/descriptives/distribution_results/
 
+scratch.r
+scratch.sql
+
 .Renviron
 .Renviron.*
 
