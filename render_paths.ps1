@@ -21,12 +21,13 @@ $roots = Get-Content -LiteralPath "$repoRoot/local/paths.json" -Raw |
     ConvertFrom-Json
 $utf8 = [Text.UTF8Encoding]::new($false)
 
-# Git picks up new scripts and respects .gitignore.
+# Git picks up new scripts and respects .gitignore; skip deleted or moved paths still in its index.
 $files = @(git -C $repoRoot -c core.quotepath=false ls-files `
     --cached --others --exclude-standard)
 if ($LASTEXITCODE -ne 0) { throw 'Cannot list repository files.' }
 $files = @($files | Where-Object {
-    $_ -match '\.(sql|ps1|r|md)$' -and $_ -ne 'render_paths.ps1'
+    $_ -match '\.(sql|ps1|r|md)$' -and $_ -ne 'render_paths.ps1' -and
+    (Test-Path -LiteralPath (Join-Path $repoRoot $_) -PathType Leaf)
 })
 $selected = foreach ($item in $Path) {
     $target = if ([IO.Path]::IsPathRooted($item)) { $item }
