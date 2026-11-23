@@ -3,7 +3,7 @@
 
 ## Summary
 
-Search all bmi, weight and height observations in CPRD Aurum for appropriate numunitid and medocideid combinations. Then find patids with high alcohol consumption and 'AUD' across CPRD and HES APC and HES OP. 
+Search all alcohol observations in CPRD Aurum for appropriate numunitid and medocideid combinations. Then find patids with high alcohol consumption and 'AUD' across CPRD and HES APC and HES OP. 
 
 ## Order to Run Scripts
 
