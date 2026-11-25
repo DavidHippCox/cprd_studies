@@ -1,3 +1,15 @@
+-- Authored by David Hippisley-Cox
+-- project: aurum_oxcprd_001b
+-- analysis plan version: 3.x (to be specified)
+/*
+Cause of deaths descriptives for paper: 
+Originally only included deaths that were within observation period/ person time
+i.e between latest_2 and earliest_4.
+Many died after their practice last collection date or after their registration date.
+Therefore, describing causes of death will be within study period i.e. 1998-02-01 to 2024.06.24.
+
+All time to death analyses will still use observation period defined in analysis plan 3.x
+*/
 USE aurum_oxcprd_001b;
 
 DROP TABLE A_cause_of_death;
@@ -55,14 +67,12 @@ SELECT
 FROM
   analysis_pop AS ap
   LEFT JOIN death_patient_deduplicated AS dp ON ap.patid = dp.patid
-  AND ap.merged_death = ap.earliest_4 -- not censored for time to death anlaysis
-  AND ap.merged_death > ap.dementia_index_date -- dot not include patients that died same day as cohort entry (as per analysis protocol v1)
   LEFT JOIN dementia_index AS di ON ap.patid = di.patid
 WHERE
   ap.group_ab = 'A';
 
 /*
-mariadb -u root -p -D aurum_oxcprd_001b --batch --raw -e "SELECT * FROM A_cause_of_death;" > "file_path\A_cause_of_death_censored.txt"
+mariadb -u root -p -D aurum_oxcprd_001b --batch --raw -e "SELECT * FROM A_cause_of_death;" > "file_path\A_cause_of_death.txt"
 */
 DROP TABLE b1_cause_of_death;
 
@@ -119,14 +129,12 @@ SELECT
 FROM
   analysis_pop AS ap
   LEFT JOIN death_patient_deduplicated AS dp ON ap.patid = dp.patid
-  AND ap.merged_death = ap.earliest_4 -- not censored for time to death anlaysis
-  AND ap.merged_death > ap.dementia_index_date -- dot not include patients that died same day as cohort entry (as per analysis protocol v1)
   LEFT JOIN dementia_index AS di ON ap.patid = di.patid
 WHERE
   ap.group_ab = 'B1';
 
 /*
-mariadb -u root -p -D aurum_oxcprd_001b --batch --raw -e "SELECT * FROM b1_cause_of_death;" > "file_path\B1_cause_of_death_censored.txt"
+mariadb -u root -p -D aurum_oxcprd_001b --batch --raw -e "SELECT * FROM b1_cause_of_death;" > "file_path\B1_cause_of_death.txt"
 */
 DROP TABLE B2_cause_of_death;
 
@@ -183,12 +191,10 @@ SELECT
 FROM
   analysis_pop AS ap
   LEFT JOIN death_patient_deduplicated AS dp ON ap.patid = dp.patid
-  AND ap.merged_death = ap.earliest_4 -- not censored for time to death anlaysis
-  AND ap.merged_death > ap.dementia_index_date -- dot not include patients that died same day as cohort entry (as per analysis protocol v1)
   LEFT JOIN dementia_index AS di ON ap.patid = di.patid
 WHERE
   ap.B2_flag = '1';
 
 /*
-mariadb -u root -p -D aurum_oxcprd_001b --batch --raw -e "SELECT * FROM B2_cause_of_death;" > "file_path\B2_cause_of_death_censored.txt"
+mariadb -u root -p -D aurum_oxcprd_001b --batch --raw -e "SELECT * FROM B2_cause_of_death;" > "file_path\B2_cause_of_death.txt"
 */
