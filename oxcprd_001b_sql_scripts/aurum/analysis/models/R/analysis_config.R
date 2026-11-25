@@ -1,7 +1,9 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan version: v2
-# Edit this file for routine changes to the analysis.
+# analysis plan versions: v2 and v3
+# Analysis specifications, outcome catalogue and configuration validation.
+# Loaded by ../load_models.R. Do not source other implementation files here.
+
 model_config <- function(output_dir = default_analysis_output_directory("models")) {
   minimally <- c("age_c", "sex", "ethnicity", "imd", "smoking")
   healthcare_use <- c("consult_days", "gp_months", "index_year")
@@ -107,6 +109,42 @@ model_config <- function(output_dir = default_analysis_output_directory("models"
   )
 }
 
+mortality_aft_config <- function(
+  output_dir = paste0(default_analysis_output_directory("models"), "_v3_aft")
+) {
+  config <- model_config(output_dir)
+  config$analysis_plan <- "v3"
+  config$analysis_variant <- "v3_aft"
+  config$outcomes <- "death"
+  config$include_sensitivity <- FALSE
+  config$fine_gray <- FALSE
+  config$prefixes <- list() # Mortality needs no nonfatal outcome-date columns.
+  config$distributions <- c("weibull", "lognormal", "loglogistic")
+  config$curve_outcomes <- character() # Existing KM analyses are unchanged.
+  config$ph_plots <- FALSE # PH tests do not diagnose the AFT assumption.
+  config
+}
+
+mortality_lexis_config <- function(
+  output_dir = paste0(default_analysis_output_directory("models"), "_v3_lexis")
+) {
+  config <- model_config(output_dir)
+  config$analysis_plan <- "v3"
+  config$analysis_variant <- "v3_lexis"
+  config$outcomes <- "death"
+  config$include_sensitivity <- FALSE
+  config$fine_gray <- FALSE
+  config$age_breaks <- c(seq(40, 100, 5), Inf)
+  config$extra_columns <- unique(c(config$extra_columns, "yob_date"))
+  config$covariates$death <- lapply(config$covariates$death, function(x) {
+    replace(x, x == "age_c", "attained_age_band")
+  })
+  config$covariate_labels <- c(config$covariate_labels,
+    attained_age_band = "Attained age (time-varying categorical bands)"
+  )
+  config
+}
+
 adjustment_label <- function(adjustment) {
   labels <- c(
     unadjusted = "Unadjusted", age_adjusted = "Age adjusted",
@@ -176,6 +214,7 @@ model_jobs <- function(config) {
   }
   if (length(rows)) do.call(rbind, rows) else empty
 }
+
 # Share curve selection between new fits and saved-model exports.
 adjusted_curve_ids <- function(config) {
   outcomes <- Filter(function(x) x$method == "cox", outcome_config(config))
@@ -193,7 +232,7 @@ cox_curve_adjustments <- function(outcome, config) {
 }
 
 # Validate user choices once, before querying or fitting. Data-quality checks
-# live in prepare_model_data.R; fitting errors are reported per model.
+# live in prepare_analysis_data.R; fitting errors are reported per model.
 validate_model_config <- function(config, check_packages = TRUE) {
   catalogue <- outcome_config(config, selected = FALSE)
   ids <- vapply(catalogue, function(x) x$id, character(1))
@@ -267,4 +306,43 @@ require_model_packages <- function(packages) {
     )
   }
   invisible(NULL)
+}
+
+
+# Build the persisted job catalogue in the original order and column layout.
+# The AFT expand.grid ordering intentionally differs from the nested outcome
+# catalogue. Centralise construction without reordering either saved format.
+build_model_jobs <- function(config, method = c("outcomes", "aft")) {
+  method <- match.arg(method)
+  if (method == "aft") {
+    adjustment_covariates <- config$covariates$death
+    adjustment_covariates <- adjustment_covariates[
+      names(adjustment_covariates) %in% config$adjustments
+    ]
+    jobs <- expand.grid(
+      comparison = unique(config$comparisons),
+      adjustment = names(adjustment_covariates),
+      distribution = unique(config$distributions),
+      KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE
+    )
+    jobs$outcome <- "death"
+    jobs$method <- "aft"
+    jobs$model_file <- vapply(seq_len(nrow(jobs)), function(job_index) {
+      file.path("death", paste0(model_key(
+        "death", jobs$comparison[job_index], jobs$adjustment[job_index],
+        paste0(jobs$distribution[job_index], "__aft")
+      ), ".rds"))
+    }, character(1))
+  } else {
+    jobs <- model_jobs(config)
+    jobs$model_file <- vapply(seq_len(nrow(jobs)), function(job_index) {
+      file.path(outcome_folder(jobs$outcome[job_index]), paste0(model_key(
+        jobs$outcome[job_index], jobs$comparison[job_index],
+        jobs$adjustment[job_index], jobs$method[job_index]
+      ), ".rds"))
+    }, character(1))
+  }
+  jobs$status <- "pending"
+  jobs$available <- FALSE
+  jobs
 }

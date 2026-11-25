@@ -1,198 +1,71 @@
-# CPRD Aurum outcome analyses
-### Analysis plan version: v2
+# CPRD Aurum analysis models
 
-R scripts for analysing mortality, neuropsychiatric outcomes, medication
-use and care-home records in the OXCPRD_001b dementia cohort, following
-analysis plan v2.
-
-## Requirements
-
-The scripts use the MariaDB view `aurum_oxcprd_001b.analysis_model`, produced
-by the [cohort preparation scripts](../../README.md).
-
-Install the required R packages:
+Load the implementation once with [load_models.R](load_models.R), then call
+the analysis function you need. All implementation files are in `R/`.
+Sourcing the loader defines functions; it does not read data or run an analysis.
 
 ```r
-install.packages(c(
-  "DBI", "RMariaDB", "keyring", "survival",
-  "ggsurvfit", "survminer", "ggplot2", "ggrastr", "cowplot"
-))
+source("oxcprd_001b_sql_scripts/aurum/analysis/models/load_models.R")
+aft_settings <- mortality_aft_config()
+aft_results <- mortality_aft_main(config = aft_settings)
 ```
 
-## Database connection
+## Run an analysis
 
-Set the connection details in `.Renviron`, using the
-[example settings](../README.md#setup). The database account needs
-`SELECT` access to the analysis view. Restart R after changing the settings.
+The [running guide](docs/running.md) contains setup, database, supplied-data,
+prepared-data and saved-model instructions.
 
-Store the database password in a [file keyring](https://keyring.r-lib.org/reference/backend_file.html).
-For the initial setup:
+| Analysis | Configuration | Run from raw input or database | Workflow implementation |
+|---|---|---|---|
+| v2 outcomes, including baseline-age mortality Cox | `model_config()` | `model_main()` | [outcome_analysis.R](R/outcome_analysis.R) |
+| v3 mortality AFT with continuous baseline age | `mortality_aft_config()` | `mortality_aft_main()` | [aft_analysis.R](R/aft_analysis.R) |
+| v3 mortality Cox with attained-age bands | `mortality_lexis_config()` | `mortality_lexis_main()` | [lexis_analysis.R](R/lexis_analysis.R) |
 
-```r
-kb <- keyring::backend_file$new()
-kb$keyring_create("oxcprd_secrets")
-kb$set(service = "OXCPRD_DB_PASSWORD", keyring = "oxcprd_secrets")
-```
+Each workflow file contains its input preparation entry function, prepared-data
+runner and per-model fit/checkpoint sequence. This gives each analysis one
+reading route without extra launcher scripts.
 
-The prompts request a keyring master password and the database password.
-Analysis runs use the keyring master password to unlock the stored entry.
+## Directory map
 
-## Running the analysis
-
-These examples use repository-relative paths. Helpers resolve relative to the entry script:
-
-```r
-source("oxcprd_001b_sql_scripts/aurum/analysis/models/survival.R")
-config <- model_config()
-results <- model_main(config = config)
-```
-
-Results are saved in a timestamped directory under `models/model_results`.
-To choose a results directory, set `config$output_dir` before running.
-
-## Analyses
-
-Models compare B1 with A and B2 with A separately, with A as the reference.
-B2 is a subset of B1.
-
-| Outcome | Model | Effect estimate |
-|---|---|---|
-| All-cause mortality | Cox proportional hazards | Hazard ratio |
-| Neuropsychiatric outcomes | Cause-specific Cox | Hazard ratio |
-| Medication use | Cause-specific Cox | Hazard ratio |
-| Care-home record during follow-up | Logistic regression | Odds ratio |
-
-Neuropsychiatric outcomes include psychosis, delirium, affective symptoms
-and challenging behaviour. Medication outcomes include antipsychotics,
-antidepressants, their combined category, and anxiolytics/hypnotics.
-Each family also has an `*_any` composite outcome.
-
-Follow-up starts at the dementia index date and ends at the first outcome
-or the follow-up limit in `earliest_4`.
-
-Nonfatal Cox analyses censor at death. An outcome recorded on the death
-date counts as an outcome. Composite outcomes use the earliest date across
-their component fields. Primary analyses retain patients with prior records,
-including records on the index date; `_no_prior` sensitivity analyses exclude
-prior history of the relevant outcome. Index-day deaths remain valid in
-mortality models; zero-time censoring is excluded from Cox samples.
-
-Adjustment levels are unadjusted, age adjusted, minimally adjusted,
-moderately adjusted and fully adjusted, where defined for each outcome
-family. The covariates are listed in [model_config.R](model_config.R).
-Age is centred at the cohort mean; IMD quintile and dementia calendar year
-are categorical. By default, adjustment levels use a common complete-case
-sample within each outcome and comparison. Cox and logistic models use
-model-based standard errors.
-
-## Configuration
-
-Edit `model_config.R` or change the settings before calling `model_main()`:
-
-```r
-config <- model_config()
-config$outcomes <- c("death", "psychosis", "care_home")
-config$comparisons <- "B1"
-config$adjustments <- c("minimally", "fully")
-config$include_sensitivity <- FALSE
-```
-
-| Setting | Default |
+| File | Responsibility |
 |---|---|
-| `outcomes` | `NULL`: all outcomes, including configured sensitivities |
-| `comparisons` | `c("B1", "B2")` |
-| `adjustments` | All available adjustment levels |
-| `complete_cases` | `"common"`; use `"per_model"` for separate samples |
-| `include_sensitivity` | `TRUE`: include `_no_prior` analyses |
-| `curve_outcomes` | `"death"`: mortality Kaplan-Meier curves |
-| `adjusted_curve_outcomes` | `NULL`: all selected Cox outcomes |
-| `curve_times_years` | `c(0, 1, 3, 5, 10)` |
-| `curve_conf_level` | `0.95` |
-| `ph_adjustments` | `"fully"` |
+| [load_models.R](load_models.R) | One explicit source order for all definitions |
+| [R/outcome_analysis.R](R/outcome_analysis.R) | v2 outcome workflow |
+| [R/aft_analysis.R](R/aft_analysis.R) | AFT mortality workflow |
+| [R/lexis_analysis.R](R/lexis_analysis.R) | Lexis mortality workflow |
+| [R/workflow_common.R](R/workflow_common.R) | Progress messages and ordered fit-warning capture |
+| [R/analysis_config.R](R/analysis_config.R) | Outcomes, comparisons, adjustment sets, model jobs and validation |
+| [R/prepare_analysis_data.R](R/prepare_analysis_data.R) | Patient covariates, endpoints, eligibility, complete cases and sample reports |
+| [R/lexis_intervals.R](R/lexis_intervals.R) | Calendar-age calculations and patient-to-interval expansion |
+| [R/fit_models.R](R/fit_models.R) | Model equations, numerical fitting and coefficient tables |
+| [R/survival_curves.R](R/survival_curves.R) | Numerical KM, Cox, AFT and Lexis survival calculations |
+| [R/diagnostics.R](R/diagnostics.R) | Cox PH calculations and diagnostic tables |
+| [R/plot_results.R](R/plot_results.R) | Survival, observed risk-table and PH figures |
+| [R/model_files.R](R/model_files.R) | Job manifests, curve files and saved-model exports |
 
-Set a curve selection to `character()` to omit those plots. Optional
-fully adjusted Fine-Gray sensitivity models can be enabled with
-`config$fine_gray <- TRUE`.
+Implementation files do not source one another. The loader also loads the
+shared [database connector](../database.R) and [output conventions](../output.R).
 
-## Survival curves and diagnostics
-
-Mortality plots include unadjusted Kaplan-Meier curves and standardised
-Cox curves at each selected adjustment level. Nonfatal outcomes use
-fully adjusted Cox curves from the corresponding model cohort; include
-`"fully"` in `config$adjustments` to produce these plots.
-
-Standardised curves average individual survival predictions over the same
-model cohort with exposure set to each comparison group. Nonfatal curves
-show net event-free survival with deaths censored. Curves include 95%
-pointwise confidence intervals and observed numbers at risk.
-
-Proportional hazards are assessed using `cox.zph()`. Fully adjusted Cox
-models have paired PDFs showing Schoenfeld smooths and scaled residuals.
-Review these alongside the model diagnostics and missingness tables.
-
-## Outputs
-
-Each outcome has a results directory containing its fitted models and
-plots. Sensitivity analyses share the corresponding primary outcome's
-directory. Filenames identify the outcome, comparison, adjustment and
-method, for example `psychosis__B1__fully__cox.rds`.
-
-| Output | Contents |
-|---|---|
-| `estimates.csv` | Effect estimates, standard errors, 95% confidence intervals and p-values |
-| `diagnostics.csv` | Sample sizes, events, model information and fitting or export errors |
-| `missingness.csv` | Missing covariate counts |
-| `model_jobs.csv` | Model catalogue, relative archive paths, status and availability |
-| `ph_tests.csv` | Term-level and global proportional hazards tests |
-| `OUTCOME/*_ph.pdf`, `OUTCOME/*_ph_residuals.pdf` | Proportional hazards plots |
-| `OUTCOME/*.rds` | Fitted models, coefficients, patient IDs and metadata |
-| `death/curves/` | Kaplan-Meier PDFs, RDS objects and CSV summaries |
-| `OUTCOME/adjusted_curves/` | Cox survival PDFs, RDS objects and CSV summaries |
-| `analysis_data.rds` | Prepared analysis cohort |
-| `config_used.R`, `input_source.R`, `run_info.csv`, `sessionInfo.txt` | Run settings, data source and software versions |
-
-## Using saved results
-
-Set `run_dir` to a completed results directory:
-
-```r
-run_dir <- config$output_dir
-saved <- readRDS(file.path(run_dir, "death", "death__B1__fully__cox.rds"))
-saved$coefficients
-saved$metadata
-
-export_adjusted_curves(run_dir)
-export_ph_plots(run_dir)
+```mermaid
+flowchart LR
+    settings[Configuration] --> workflow[Chosen workflow]
+    input[Database or supplied patients] --> workflow
+    workflow --> selection[Prepare and select patients]
+    selection --> fitting[Fit model]
+    fitting --> assessment[Diagnostics and survival predictions]
+    assessment --> output[Plots, tables and saved models]
 ```
 
-`export_adjusted_curves()` regenerates curves from the saved models and
-writes an `adjusted_curve_diagnostics.csv` report. Individual curve RDS
-files can be displayed with `plot_saved_curve()`.
+## Review a calculation
 
-## Scripts
+- **Patient selection:** [statistical specification](docs/statistical_specification.md), then `prepare_data()`, `make_endpoint()`, `comparison_data()` and `select_analysis_sample()`.
+- **Model equations:** adjustment sets in `analysis_config.R`, then the corresponding fitter in `fit_models.R`.
+- **Survival curves:** `standardised_curve_times()`, the method-specific estimator and its curve builder in `survival_curves.R`.
+- **Uncertainty:** `cox_baseline_at_times()`, `standardised_cox_estimates()` and `curve_confidence_limits()`. V3 AFT/Lexis adjusted curves contain point estimates only.
+- **Age handling:** [AFT specification](docs/mortality_aft.md) or [Lexis specification](docs/mortality_lexis.md), followed by their fitting/prediction functions.
+- **Warnings and checkpoints:** the chosen workflow file and `capture_model_fit()` in `workflow_common.R`.
+- **Saved results:** `model_jobs.csv`, `diagnostics.csv`, then the matching exporter in `model_files.R`.
 
-| Script | Purpose |
-|---|---|
-| `survival.R` | Run the analysis |
-| `model_config.R` | Outcomes, covariates and analysis settings |
-| `prepare_model_data.R` | Covariates, endpoints and comparison samples |
-| `fit_models.R` | Model fitting and results tables |
-| `survival_curves.R` | Mortality Kaplan-Meier curves and shared plot exports |
-| `adjusted_curves.R` | Standardised Cox survival curves |
-| `ph_plots.R` | Proportional hazards plots |
-
-## Reusing data and regenerating plots
-
-See [the shared workflow guide](../README.md#reuse-data-and-saved-fits) for
-`model_main(data = ...)`, `run_models(prepared_data, config)` and independent
-plot exports. Reuse prepared cohorts only when their transformations remain
-appropriate.
-
-`export_adjusted_curves(run_dir)` and `export_ph_plots(run_dir)` load the
-run's saved configuration by default. Their `config` argument accepts explicit
-overrides. A saved `model_jobs.csv` limits exports to that run's model catalogue;
-older runs fall back to saved settings.
-
-New analysis runs reject nonempty output directories. Set
-`allow_existing = TRUE` only for deliberate reuse, which can retain stale files.
-Saved-plot exporters can overwrite plots without refitting.
+The numerical functions use explicit patient, interval, relative-hazard,
+cumulative-hazard and survival-probability names. Workflow comments identify
+population changes, diagnostic stages and file-writing checkpoints.

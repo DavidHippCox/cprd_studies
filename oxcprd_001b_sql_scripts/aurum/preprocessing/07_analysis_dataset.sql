@@ -203,6 +203,7 @@ SELECT
   a.dementia_index_date,
   a.earliest_4,
   a.latest_2,
+  a.yob_date,
   a.merged_death,
   a.followup_days_available,
   a.age_at_dementia_index,

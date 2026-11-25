@@ -1,6 +1,9 @@
-# OXCPRD_001B
+# OXCPRD_001B [Work in process]
 
-**Analysis plan version:** v2
+**Analysis plan version:** v3 mortality (AFT and Lexis); other analyses remain v2.
+
+V3 includes `v3_aft` (AFT with age at diagnosis) and `v3_lexis` (Cox with
+five-year attained-age expansion). See the [v3 mortality plan](analysis/models/docs/statistical_specification.md#analyses).
 
 ## Summary
 
@@ -51,4 +54,6 @@ Run the scripts in the following order:
 ### Analysis
 
 27.  `analysis/descriptives/distributions.R`
-28.  `analysis/models/survival.R`
+28.  `analysis/models/load_models.R`, then `model_main()` (v2 outcomes)
+29.  `mortality_aft_main()` after loading model definitions (`v3_aft` mortality)
+30.  `mortality_lexis_main()` after loading model definitions (`v3_lexis` mortality)
