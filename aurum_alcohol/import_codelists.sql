@@ -137,3 +137,25 @@ SET
   numunit_has_unit = NULLIF(@numunit_has_unit, ''),
   numunit_period = NULLIF(@numunit_period, ''),
   weekly_multiplier = NULLIF(@weekly_multiplier, '');
+
+CREATE TABLE numunit (
+  numunitid BIGINT NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  PRIMARY KEY (`numunitid`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+/* sql-formatter-disable */
+LOAD DATA INFILE
+  'aurum_lookups/data/Aurum_SEP2024/202409_Lookups_CPRDAurum/NumUnit.txt'
+IGNORE
+INTO TABLE numunit
+FIELDS
+  TERMINATED BY '\t'
+  ESCAPED BY ''
+LINES
+  TERMINATED BY '\r\n'
+IGNORE 1 LINES
+(numunitid, @description)
+SET
+  description = NULLIF(@description, '');
+/* sql-formatter-enable */
