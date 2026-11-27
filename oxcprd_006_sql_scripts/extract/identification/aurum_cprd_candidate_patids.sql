@@ -18,6 +18,8 @@ CALL extract_by_code_to_table (
   TRUE
 );
 
+USE aurum_oxcprd_006;
+
 CREATE INDEX idx_patid_issuedate ON antidepressant_drugissue (patid, issuedate);
 
 DROP TABLE IF EXISTS aurum_oxcprd_006.antidepressant_patids;
