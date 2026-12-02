@@ -30,6 +30,7 @@ WITH
       d.term AS dementia_term,
       d.icd10 AS dementia_icd10,
       d.medcodeid AS dementia_medcodeid,
+      d.prodcodeid AS dementia_prodcodeid,
       CASE
         WHEN LOWER(TRIM(d.subtype)) = 'alcohol'
         OR COALESCE(m.contains_alcohol, 0) = 1 THEN 1
@@ -98,6 +99,7 @@ SELECT
   d.dementia_term,
   d.dementia_icd10,
   d.dementia_medcodeid,
+  d.dementia_prodcodeid,
   d.alcohol_dementia_flag,
   CASE a.max_alc_level
     WHEN 0 THEN 'non-drinker'
@@ -200,6 +202,11 @@ FROM
       c.age_at_first_diag_mci_dementia,
       p.dementia_index_date,
       p.dementia_subtype,
+      CASE
+        WHEN p.dementia_icd10 IS NOT NULL THEN 'hes'
+        WHEN p.dementia_medcodeid IS NOT NULL
+        OR p.dementia_prodcodeid IS NOT NULL THEN 'primary'
+      END AS rec_site,
       CASE
         WHEN p.alcohol_dementia_flag = 1 THEN 'aud'
         ELSE p.earlier_highest_alc_category

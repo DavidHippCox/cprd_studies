@@ -1,0 +1,11 @@
+Category,Metric,Broad ARD vs Non-ARD,Narrow ARD vs Non-ARD
+Population,Total population,520031,464432
+Eligibility,Complete cases with cohort entry and diagnosis not on same day,487724,436477
+Likelihood,Patients included in AFT likelihood (censored at cohort entry not included in AFT models but are included in cox models),487495,436275
+Cohort at t0,Non-ARD patients,426839,426839
+Cohort at t0,ARD patients,60885,9638
+Follow-up,Person-years,1244133,1112582
+Outcomes,Non-ARD deaths,188563,188563
+Outcomes,ARD deaths,24801,4919
+Outcomes,Non-ARD censored,238276,238276
+Outcomes,ARD censored,36084,4719

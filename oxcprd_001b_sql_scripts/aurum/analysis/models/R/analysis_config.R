@@ -1,17 +1,23 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan versions: v2 and v3
+# analysis plan version: v3.1; recognition site in every fully adjusted model
 # Analysis specifications, outcome catalogue and configuration validation.
 # Loaded by ../load_models.R. Do not source other implementation files here.
 
-model_config <- function(output_dir = default_analysis_output_directory("models")) {
+model_config <- function(
+  output_dir = paste0(default_analysis_output_directory("models"), "_v3_1")
+) {
   minimally <- c("age_c", "sex", "ethnicity", "imd", "smoking")
   healthcare_use <- c("consult_days", "gp_months", "index_year")
   moderately <- c(minimally, "tbi", healthcare_use)
   list(
     # A fresh results folder under the model directory.
     output_dir = output_dir,
-    analysis_plan = "v2",
+    analysis_plan = "v3.1",
+    analysis_variant = "v3.1_outcomes",
+    # The primary analysis starts at diagnosis; the sensitivity starts at day 365.
+    mortality_landmark_days = 0,
+    mortality_landmark_sensitivity_days = 365, # NULL skips this sensitivity.
     comparisons = c("B1", "B2"), # Separate comparisons, with A as reference.
     outcomes = NULL, # NULL = all; or c("death", "psychosis", "care_home").
     include_sensitivity = TRUE, # Also fit the *_no_prior endpoints.
@@ -46,27 +52,27 @@ model_config <- function(output_dir = default_analysis_output_directory("models"
         age_adjusted = "age_c",
         minimally = minimally,
         moderately = moderately,
-        fully = c(moderately, "bmi", "type2_diabetes", "ihd")
+        fully = c(moderately, "bmi", "type2_diabetes", "ihd", "rec_site")
       ),
       neuropsychiatric = list(
         unadjusted = character(),
         age_adjusted = "age_c",
         minimally = minimally,
         moderately = moderately,
-        fully = c(moderately, "smi", "dep_anx")
+        fully = c(moderately, "smi", "dep_anx", "rec_site")
       ),
       medication = list(
         unadjusted = character(),
         age_adjusted = "age_c",
         minimally = minimally,
-        fully = moderately
+        fully = c(moderately, "rec_site")
       ),
       care_home = list(
         unadjusted = character(),
         age_adjusted = "age_c",
         minimally = minimally,
         # Care-home models omit TBI and do not add a moderate tier.
-        fully = c(minimally, healthcare_use)
+        fully = c(minimally, healthcare_use, "rec_site")
       )
     ),
     prefixes = list(
@@ -103,18 +109,47 @@ model_config <- function(output_dir = default_analysis_output_directory("models"
       bmi = "Body mass index (kg/m^2)",
       type2_diabetes = "Baseline type 2 diabetes (yes versus no)",
       ihd = "Baseline ischaemic heart disease (yes versus no)",
+      rec_site = "Dementia recognition site (HES versus primary care)",
       smi = "Baseline severe mental illness (yes versus no)",
       dep_anx = "Baseline depression/anxiety (yes versus no)"
     )
   )
 }
 
-mortality_aft_config <- function(
-  output_dir = paste0(default_analysis_output_directory("models"), "_v3_aft")
+# Mortality-only standard Cox uses continuous age at diagnosis.
+mortality_cox_config <- function(
+  output_dir = paste0(default_analysis_output_directory("models"), "_v3_1_cox")
 ) {
   config <- model_config(output_dir)
-  config$analysis_plan <- "v3"
-  config$analysis_variant <- "v3_aft"
+  config$analysis_variant <- "v3.1_cox"
+  config$outcomes <- "death"
+  config$include_sensitivity <- FALSE
+  config$fine_gray <- FALSE
+  config$prefixes <- list()
+  config
+}
+
+# Missing landmark fields in saved v2/v3 configurations mean diagnosis origin.
+mortality_landmark_days <- function(config) {
+  if (is.null(config$mortality_landmark_days)) 0 else config$mortality_landmark_days
+}
+
+mortality_time_scale <- function(days = 0) {
+  if (days == 0) "Days since dementia index" else {
+    paste0("Days since day-", format(days, trim = TRUE), " landmark")
+  }
+}
+
+mortality_time_axis_label <- function(days = 0) {
+  sub("^Days", "Years", mortality_time_scale(days))
+}
+
+mortality_aft_config <- function(
+  output_dir = paste0(default_analysis_output_directory("models"), "_v3_1_aft")
+) {
+  config <- model_config(output_dir)
+  config$analysis_plan <- "v3.1"
+  config$analysis_variant <- "v3.1_aft"
   config$outcomes <- "death"
   config$include_sensitivity <- FALSE
   config$fine_gray <- FALSE
@@ -126,11 +161,12 @@ mortality_aft_config <- function(
 }
 
 mortality_lexis_config <- function(
-  output_dir = paste0(default_analysis_output_directory("models"), "_v3_lexis")
+  output_dir = paste0(default_analysis_output_directory("models"), "_v3_1_lexis")
 ) {
   config <- model_config(output_dir)
-  config$analysis_plan <- "v3"
-  config$analysis_variant <- "v3_lexis"
+  config$analysis_plan <- "v3.1"
+  config$analysis_variant <- "v3.1_lexis"
+  config$prefixes <- list() # Mortality requires no nonfatal date fields.
   config$outcomes <- "death"
   config$include_sensitivity <- FALSE
   config$fine_gray <- FALSE
@@ -166,6 +202,7 @@ outcome_config <- function(config, selected = TRUE) {
     )
   }
   add("death", "death", character())
+  rows[[length(rows)]]$landmark_days <- mortality_landmark_days(config)
   for (family in c("neuropsychiatric", "medication")) {
     add(paste0(family, "_any"), family, config$prefixes[[family]])
     if (config$include_sensitivity) {
@@ -234,6 +271,19 @@ cox_curve_adjustments <- function(outcome, config) {
 # Validate user choices once, before querying or fitting. Data-quality checks
 # live in prepare_analysis_data.R; fitting errors are reported per model.
 validate_model_config <- function(config, check_packages = TRUE) {
+  landmark_days <- mortality_landmark_days(config)
+  if (!is.numeric(landmark_days) || length(landmark_days) != 1L ||
+    !is.finite(landmark_days) || landmark_days < 0 ||
+    landmark_days != floor(landmark_days)) {
+    stop("mortality_landmark_days must be one nonnegative integer day.")
+  }
+  sensitivity_days <- config$mortality_landmark_sensitivity_days
+  if (!is.null(sensitivity_days) &&
+    (!is.numeric(sensitivity_days) || length(sensitivity_days) != 1L ||
+      !is.finite(sensitivity_days) || sensitivity_days <= 0 ||
+      sensitivity_days != floor(sensitivity_days))) {
+    stop("mortality_landmark_sensitivity_days must be NULL or one positive integer day.")
+  }
   catalogue <- outcome_config(config, selected = FALSE)
   ids <- vapply(catalogue, function(x) x$id, character(1))
   if (length(setdiff(config$outcomes, ids))) stop("Unknown outcome in config$outcomes.")

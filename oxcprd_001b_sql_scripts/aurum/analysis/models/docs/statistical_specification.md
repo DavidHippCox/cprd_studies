@@ -7,11 +7,12 @@ and how to interpret the effect estimates and survival curves.
 
 | Workflow | Model and age definition | Reported effect |
 |---|---|---|
-| v2 outcomes | Cox for mortality and nonfatal time-to-event outcomes; continuous baseline age where selected | Conditional hazard ratio |
-| v2 care-home records | Logistic regression during observed follow-up | Conditional odds ratio |
-| v2 optional nonfatal sensitivity | Fine–Gray subdistribution hazards | Subdistribution hazard ratio |
-| v3 AFT mortality | Weibull, lognormal and log-logistic; continuous age at diagnosis | Conditional time ratio |
-| v3 Lexis mortality | Cox with time-varying attained-age bands | Conditional hazard ratio |
+| v3.1 standard Cox mortality | Cox with continuous age at diagnosis | Conditional hazard ratio |
+| v3.1 nonfatal outcomes | Cause-specific Cox; continuous baseline age where selected | Conditional hazard ratio |
+| v3.1 care-home records | Logistic regression during observed follow-up | Conditional odds ratio |
+| v3.1 optional nonfatal sensitivity | Fine–Gray subdistribution hazards | Subdistribution hazard ratio |
+| v3.1 AFT mortality | Weibull, lognormal and log-logistic; continuous age at diagnosis | Conditional time ratio |
+| v3.1 Lexis mortality | Cox with time-varying attained-age bands | Conditional hazard ratio |
 
 The [AFT specification](mortality_aft.md) and [Lexis specification](mortality_lexis.md)
 give method-specific fitting and prediction details.
@@ -43,6 +44,21 @@ Covariate definitions and adjustment sets are owned by
   It is not re-centred separately for each model or comparison.
 - Sex, ethnicity, deprivation quintile, smoking status and index calendar
   year use the configured factor levels and treatment contrasts.
+- Every fully adjusted model includes `rec_site`, for mortality,
+  neuropsychiatric outcomes, medication outcomes and care-home placement.
+  It expands each family's existing full set; other covariates in that set
+  are unchanged. Site has levels `primary` (reference) and `hes`.
+  Unadjusted and other adjustment tiers do not add site.
+- `rec_site` is always read and coded as a shared baseline input, like sex
+  and smoking. Reading the field does not itself add it to a model formula.
+- Site is the SQL index-record source: ICD-10 present gives `hes`; otherwise
+  a medcode or dementia drug product code gives `primary`. Prescription-only
+  indices retain their `prodcodeid` through cohort preparation. Mixed indices
+  retain the selected event's source codes, while subtype and term describe the
+  combined classification. Recognition source therefore survives a Mixed or
+  mixed-with-alcohol classification. Unknown site stays missing and unexpected
+  values are rejected. Source adjustment describes an association conditional
+  on the recording source, which is not necessarily a pure confounder.
 - Baseline condition flags are derived from the supplied baseline-date
   fields. Other continuous covariates retain their configured numeric scale.
 - The unadjusted models include exposure only. Other adjustment levels use
@@ -51,6 +67,9 @@ Covariate definitions and adjustment sets are owned by
 With `complete_cases = "common"`, each outcome/comparison uses patients
 complete on the union of covariates in the selected adjustment levels.
 With `"per_model"`, completeness uses the current model's covariates.
+Consequently, missing site also excludes a patient from earlier adjustment
+tiers for that outcome when the full tier is selected with common complete cases.
+Missingness is reported before these exclusions.
 These rules do not force the same patient population across
 different outcomes or between the B1 and B2 comparisons.
 
@@ -73,6 +92,36 @@ Death is recorded when `merged_death` is observed and equals that limit.
 - In Lexis fitting, the initial interval starts at -0.5 days to represent
   zero-time censoring. Reported person-time uses original observed elapsed
   days and does not add this initial half-day.
+
+### One-year landmark sensitivity
+
+This sensitivity is run separately from the primary diagnosis-origin analysis
+for standard Cox, AFT and Lexis Cox. The default landmark is 365 elapsed days
+after diagnosis (`mortality_landmark_sensitivity_days`); `NULL` disables it.
+Its denominator contains patients alive and with observed follow-up
+**strictly beyond** the landmark. Deaths and censoring on or before the
+landmark remain in flow counts, but are excluded before complete-case
+selection, fitting, KM curves, risk tables and standardisation.
+
+The model clock is remaining follow-up after the landmark. Cox and AFT use
+`Surv(followup - 365, event)`; AFT distributions and time ratios concern
+remaining survival among landmark entrants, not the original diagnosis-origin
+survival distribution. This is a residual-life model, not a truncated AFT
+likelihood on original survival times. Lexis begins at the attained age on
+the landmark date, with initial `tstart = 0`; its age paths remain aligned
+with calendar time. Only the primary run retains the -0.5-day convention.
+
+Exposure and baseline covariates, including age at diagnosis, source and
+diagnosis year, are unchanged. Age centring is not recalculated for landmark
+survivors. Lexis attained age continues to change during follow-up.
+
+The sensitivity estimates associations conditional on surviving and remaining
+observed to the landmark; it is not mortality in the original cohort.
+Independent censoring assumptions still apply. Each run writes a separate
+`landmark_365d/` directory, with `analysis_type`, `landmark_days`,
+`time_scale`, pre-landmark death/censor counts, eligible counts and post-entry
+person-years in diagnostics. Curves label time since the landmark.
+Only the child run's entrants supply its prediction averages.
 
 Changes to patient selection or endpoint definitions require refitting.
 Regenerating figures uses the patients and endpoint in the saved fit.
@@ -144,10 +193,10 @@ maximum observed follow-up. The grid includes the configured number of
 regularly spaced points and exact requested reporting times within that
 horizon. This is separate from the observed-data KM follow-up ranges.
 
-The v2 Cox curves use pointwise delta-method intervals incorporating
+The standard Cox curves use pointwise delta-method intervals incorporating
 baseline and coefficient uncertainty jointly, conditional on the fixed
 observed standardisation covariates. Log–log transformation keeps limits
-within 0–1. V3 AFT and Lexis adjusted curves currently contain point
+within 0–1. V3.1 AFT and Lexis adjusted curves currently contain point
 estimates only. Hazard/time-ratio intervals and KM intervals remain
 available where produced.
 

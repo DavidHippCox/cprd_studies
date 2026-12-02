@@ -17,9 +17,17 @@ prepared-data and saved-model instructions.
 
 | Analysis | Configuration | Run from raw input or database | Workflow implementation |
 |---|---|---|---|
-| v2 outcomes, including baseline-age mortality Cox | `model_config()` | `model_main()` | [outcome_analysis.R](R/outcome_analysis.R) |
-| v3 mortality AFT with continuous baseline age | `mortality_aft_config()` | `mortality_aft_main()` | [aft_analysis.R](R/aft_analysis.R) |
-| v3 mortality Cox with attained-age bands | `mortality_lexis_config()` | `mortality_lexis_main()` | [lexis_analysis.R](R/lexis_analysis.R) |
+| v3.1 outcomes | `model_config()` | `model_main()` | [outcome_analysis.R](R/outcome_analysis.R) |
+| v3.1 mortality standard Cox with continuous baseline age | `mortality_cox_config()` | `mortality_cox_main()` | [outcome_analysis.R](R/outcome_analysis.R) |
+| v3.1 mortality AFT with continuous baseline age | `mortality_aft_config()` | `mortality_aft_main()` | [aft_analysis.R](R/aft_analysis.R) |
+| v3.1 mortality Cox with attained-age bands | `mortality_lexis_config()` | `mortality_lexis_main()` | [lexis_analysis.R](R/lexis_analysis.R) |
+
+V3.1 adds `rec_site` (primary care reference; HES comparison) to every fully
+adjusted model, including non-mortality outcomes. Primary analyses start at diagnosis. Each runner
+also writes a mortality-only landmark sensitivity to `landmark_365d/`,
+including only patients followed beyond day 365 and using residual survival
+after that day. See [cohort rules](docs/statistical_specification.md#one-year-landmark-sensitivity).
+Set `config$mortality_landmark_sensitivity_days <- NULL` to skip it.
 
 Each workflow file contains its input preparation entry function, prepared-data
 runner and per-model fit/checkpoint sequence. This gives each analysis one
@@ -30,10 +38,10 @@ reading route without extra launcher scripts.
 | File | Responsibility |
 |---|---|
 | [load_models.R](load_models.R) | One explicit source order for all definitions |
-| [R/outcome_analysis.R](R/outcome_analysis.R) | v2 outcome workflow |
+| [R/outcome_analysis.R](R/outcome_analysis.R) | Standard Cox mortality and other outcomes |
 | [R/aft_analysis.R](R/aft_analysis.R) | AFT mortality workflow |
 | [R/lexis_analysis.R](R/lexis_analysis.R) | Lexis mortality workflow |
-| [R/workflow_common.R](R/workflow_common.R) | Progress messages and ordered fit-warning capture |
+| [R/workflow_common.R](R/workflow_common.R) | Landmark dispatch, progress and fit-warning capture |
 | [R/analysis_config.R](R/analysis_config.R) | Outcomes, comparisons, adjustment sets, model jobs and validation |
 | [R/prepare_analysis_data.R](R/prepare_analysis_data.R) | Patient covariates, endpoints, eligibility, complete cases and sample reports |
 | [R/lexis_intervals.R](R/lexis_intervals.R) | Calendar-age calculations and patient-to-interval expansion |
@@ -61,7 +69,7 @@ flowchart LR
 - **Patient selection:** [statistical specification](docs/statistical_specification.md), then `prepare_data()`, `make_endpoint()`, `comparison_data()` and `select_analysis_sample()`.
 - **Model equations:** adjustment sets in `analysis_config.R`, then the corresponding fitter in `fit_models.R`.
 - **Survival curves:** `standardised_curve_times()`, the method-specific estimator and its curve builder in `survival_curves.R`.
-- **Uncertainty:** `cox_baseline_at_times()`, `standardised_cox_estimates()` and `curve_confidence_limits()`. V3 AFT/Lexis adjusted curves contain point estimates only.
+- **Uncertainty:** `cox_baseline_at_times()`, `standardised_cox_estimates()` and `curve_confidence_limits()`. V3.1 AFT/Lexis adjusted curves contain point estimates only.
 - **Age handling:** [AFT specification](docs/mortality_aft.md) or [Lexis specification](docs/mortality_lexis.md), followed by their fitting/prediction functions.
 - **Warnings and checkpoints:** the chosen workflow file and `capture_model_fit()` in `workflow_common.R`.
 - **Saved results:** `model_jobs.csv`, `diagnostics.csv`, then the matching exporter in `model_files.R`.

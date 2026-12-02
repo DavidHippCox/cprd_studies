@@ -96,6 +96,10 @@ fit_mortality_aft <- function(data, covariates, distribution) {
   likelihood_patients <- select_analysis_sample(
     data[data$time > 0, , drop = FALSE], covariates
   )$analysis_patients
+  if (nlevels(droplevels(likelihood_patients$exposure)) != 2L) {
+    stop("Both exposure groups must have positive follow-up for AFT fitting.")
+  }
+  if (!sum(likelihood_patients$event)) stop("No mortality events in this sample.")
   fit <- survival::survreg(
     model_formula(covariates, "Surv(time, event)"),
     data = likelihood_patients, dist = distribution, model = TRUE, x = TRUE, y = TRUE,
@@ -137,6 +141,10 @@ fit_mortality_aft <- function(data, covariates, distribution) {
 # Fit one counting-process Cox model with the existing model-based variance.
 # Interval expansion does not create additional independent patients.
 fit_mortality_lexis <- function(data, covariates) {
+  if (nlevels(droplevels(data$exposure)) != 2L) {
+    stop("Both exposure groups must be present.")
+  }
+  if (!sum(data$event)) stop("No mortality events in this sample.")
   # survSplit can discard factor contrast attributes. Restore treatment
   # coding for every predictor, keeping A and the lowest age band as references.
   for (name in unique(c("exposure", covariates))) {

@@ -112,6 +112,7 @@ SELECT
   p.age_at_first_diag_mci_dementia,
   p.dementia_index_date,
   p.dementia_subtype,
+  p.rec_site,
   p.alc_group,
   p.group_ab,
   p.b2_flag,
@@ -201,6 +202,7 @@ SELECT
   a.b2_flag,
   a.alc_group,
   a.dementia_index_date,
+  a.rec_site,
   a.earliest_4,
   a.latest_2,
   a.yob_date,
@@ -321,6 +323,7 @@ SELECT
     FROM
       analysis_outcomes_long
   ) AS n_outcome_rows,
+  SUM(rec_site IS NULL) AS n_missing_rec_site,
   SUM(bmi_value IS NULL) AS n_missing_bmi,
   SUM(smoking_status IS NULL) AS n_missing_smoking,
   SUM(gp_registration_months IS NULL) AS n_missing_gp_months,

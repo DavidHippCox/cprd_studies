@@ -11,6 +11,8 @@ mortality_lexis_main <- function(
   data = NULL, settings = database_settings(),
   allow_existing = FALSE
 ) {
+  validate_model_config(config)
+  check_output_directory(output_dir, allow_existing)
   if (is.null(data)) data <- read_model_database(config, settings)
   input_source <- attr(data, "input_source")
   prepared_patients <- prepare_mortality_lexis(data, config)
@@ -33,12 +35,16 @@ run_mortality_lexis <- function(
     adjustment_covariates[names(adjustment_covariates) %in% config$adjustments]
   required_covariates <- unique(unlist(adjustment_covariates, use.names = FALSE))
   validate_model_config(config)
+  require_columns(prepared_data, required_covariates)
   ensure_output_directory(output_dir)
   model_progress("Results folder: ", normalizePath(output_dir, mustWork = FALSE))
   write_run_metadata( output_dir, config, attr(prepared_data, "input_source"),
     data.frame(
-      analysis_plan = "v3", analysis_variant = "v3_lexis", n_input = nrow(prepared_data),
-      time_scale = "Days since dementia index", initial_start_day = -0.5,
+      analysis_plan = config$analysis_plan, analysis_variant = config$analysis_variant,
+      n_input = nrow(prepared_data),
+      time_scale = mortality_time_scale(mortality_landmark_days(config)),
+      time_offset_days = mortality_landmark_days(config),
+      initial_start_day = if (mortality_landmark_days(config) > 0) 0 else -0.5,
       age_method = "Time-varying categorical attained-age bands",
       birth_date_assumption = "1 January of recorded birth year",
       created = as.character(Sys.time()) ) )
@@ -84,20 +90,20 @@ run_mortality_lexis <- function(
       model_report_record$formula <- paste(deparse(model_formula(
         model_covariates, "Surv(tstart, tstop, event)"
       )), collapse = " ")
-      model_report_record$analysis_plan <- "v3"
-      model_report_record$analysis_variant <- "v3_lexis"
-      model_report_record$time_scale <- "Days since dementia index"
+      model_report_record$analysis_plan <- config$analysis_plan
+      model_report_record$analysis_variant <- config$analysis_variant
+      model_report_record$time_scale <- mortality_time_scale(mortality_landmark_days(config))
       model_report_record$age_breaks <- paste(config$age_breaks, collapse = ",")
       model_report_record$person_years <- sum(analysis_sample$analysis_patients$time) / 365.25
       model_report_record$index_day_deaths <-
-        sum(analysis_sample$analysis_patients$time == 0 & analysis_sample$analysis_patients$event == 1)
+        sum(analysis_sample$analysis_patients$followup == 0 & analysis_sample$analysis_patients$death_event == 1)
       model_report_record$n_excluded_index_day_deaths <-
-        sum(comparison_selection$data$time == 0 & comparison_selection$data$event == 1)
+        sum(comparison_selection$data$followup == 0 & comparison_selection$data$death_event == 1)
       model_report_record$n_zero_time_censored <-
         sum(analysis_sample$analysis_patients$time == 0 & analysis_sample$analysis_patients$event == 0)
-      model_report_record$initial_start_day <- -0.5
+      model_report_record$initial_start_day <- if (mortality_landmark_days(config) > 0) 0 else -0.5
       model_progress(
-        "Mortality v3_lexis: ", comparison_group, " / ", adjustment_level,
+        "Mortality ", config$analysis_variant, ": ", comparison_group, " / ", adjustment_level,
         " (", nrow(analysis_sample$analysis_patients), " patients)."
       )
       model_jobs_table$status[job_index] <- "running"
@@ -125,6 +131,9 @@ run_mortality_lexis <- function(
     sum(output_tables$diagnostics$status == "failed"),
     " failed. Review diagnostics.csv."
   )
+  landmark_results <- run_landmark_sensitivity(prepared_data, config,
+    output_dir, allow_existing, run_mortality_lexis)
+  if (!is.null(landmark_results)) output_tables$landmark <- landmark_results
   invisible(output_tables)
 }
 
@@ -138,6 +147,7 @@ fit_and_save_mortality_lexis <- function(sample, covariates, report,
   # Expand and archive only the predictors and patient path for this model.
   analysis_patients <- analysis_patients[unique(c(
     "patid", "yob_date", "dementia_index_date",
+    intersect(c("analysis_origin_date", "landmark_days"), names(analysis_patients)),
     "time", "event", "exposure",
     covariates
   ))]
@@ -190,7 +200,7 @@ fit_and_save_mortality_lexis <- function(sample, covariates, report,
   model_file_key <- model_key(report$outcome, report$comparison, report$adjustment, "cox")
   outcome_directory_path <- outcome_directory(output_dir, "death")
   coefficient_metadata <- report[c(
-    "analysis_plan", "analysis_variant",
+    "analysis_plan", "analysis_variant", "analysis_type", "landmark_days", "time_scale",
     "outcome", "comparison", "adjustment", "adjustment_label",
     "method",
     "variance_method"

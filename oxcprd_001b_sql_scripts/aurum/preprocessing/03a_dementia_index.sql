@@ -48,6 +48,7 @@ CREATE TABLE tmp_dementia_index_day (
   patid BIGINT UNSIGNED NOT NULL,
   eventdate DATE NOT NULL,
   medcodeid BIGINT UNSIGNED NULL,
+  prodcodeid BIGINT UNSIGNED NULL,
   icd10 VARCHAR(9) NULL,
   term TEXT NULL,
   subtype VARCHAR(255) NOT NULL,
@@ -57,7 +58,17 @@ CREATE TABLE tmp_dementia_index_day (
 ) ENGINE = InnoDB;
 
 INSERT INTO
-  tmp_dementia_index_day (patid, eventdate, medcodeid, icd10, term, subtype, specificity, selection_rank)
+  tmp_dementia_index_day (
+    patid,
+    eventdate,
+    medcodeid,
+    prodcodeid,
+    icd10,
+    term,
+    subtype,
+    specificity,
+    selection_rank
+  )
 WITH
   first_date_events AS (
     SELECT
@@ -65,6 +76,7 @@ WITH
       e.patid,
       e.eventdate,
       e.medcodeid,
+      e.prodcodeid,
       e.icd10,
       CASE
         WHEN e.source_id = 1 THEN c.term
@@ -119,6 +131,7 @@ WITH
       e.patid,
       e.eventdate,
       e.medcodeid,
+      e.prodcodeid,
       e.icd10,
       e.term,
       e.subtype,
@@ -133,7 +146,9 @@ WITH
           e.icd10 IS NULL,
           e.icd10,
           e.medcodeid IS NULL,
-          e.medcodeid
+          e.medcodeid,
+          e.prodcodeid IS NULL,
+          e.prodcodeid
       ) AS selection_rank
     FROM
       first_date_decisions AS e
@@ -145,6 +160,7 @@ SELECT
   patid,
   eventdate,
   medcodeid,
+  prodcodeid,
   icd10,
   term,
   subtype,
@@ -223,13 +239,14 @@ CREATE TABLE dementia_index (
   term TEXT NULL,
   icd10 VARCHAR(9) NULL,
   medcodeid BIGINT UNSIGNED NULL,
+  prodcodeid BIGINT UNSIGNED NULL,
   PRIMARY KEY (patid),
   INDEX idx_dementia_index_eventdate (eventdate),
   INDEX idx_dementia_index_subtype (subtype)
 ) ENGINE = InnoDB;
 
 INSERT INTO
-  dementia_index (patid, eventdate, subtype, term, icd10, medcodeid)
+  dementia_index (patid, eventdate, subtype, term, icd10, medcodeid, prodcodeid)
 SELECT
   e.patid,
   e.eventdate,
@@ -242,14 +259,10 @@ SELECT
     WHEN m.patid IS NOT NULL THEN m.mixed_term
     ELSE e.term
   END AS term,
-  CASE
-    WHEN m.patid IS NOT NULL THEN NULL
-    ELSE e.icd10
-  END AS icd10,
-  CASE
-    WHEN m.patid IS NOT NULL THEN NULL
-    ELSE e.medcodeid
-  END AS medcodeid
+  -- Codes identify source event
+  e.icd10,
+  e.medcodeid,
+  e.prodcodeid
 FROM
   tmp_dementia_index_day AS e
   LEFT JOIN dementia_index_mixed AS m ON m.patid = e.patid

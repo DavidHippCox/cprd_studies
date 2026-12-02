@@ -1,6 +1,6 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan versions: v2 and v3
+# analysis plan version: v3.1; recognition site in every fully adjusted model
 # Patient covariates, endpoints, eligibility and complete-case selection.
 # Loaded by ../load_models.R. Do not source other implementation files here.
 
@@ -28,14 +28,16 @@ model_input_spec <- function(config) {
   dates <- c(
     "dementia_index_date", "earliest_4", "merged_death",
     unname(date_flags),
-    if (length(prefixes)) c(
-      paste0(prefixes, "_pre_dem_eventdate"),
-      paste0(prefixes, "_post_dem_eventdate")
-    )
+    if (length(prefixes)) {
+      c(
+        paste0(prefixes, "_pre_dem_eventdate"),
+        paste0(prefixes, "_post_dem_eventdate")
+      )
+    }
   )
   numbers <- c("b2_flag", "age_at_dementia_index", unname(config$numeric_fields))
   columns <- c(
-    "patid", "group_ab", "gender", "ethnic_6",
+    "patid", "group_ab", "gender", "ethnic_6", "rec_site",
     "imd_2019_quintile", "smoking_status", dates, numbers, config$extra_columns
   )
   list(
@@ -104,6 +106,10 @@ prepare_data <- function(data, config) {
     data$smoking_status, c("non-smoker", "current-smoker", "ex-smoker"),
     name = "smoking_status"
   )
+  data$rec_site <- coded_factor(
+    data$rec_site, c("primary", "hes"),
+    name = "rec_site"
+  )
   years <- format(index_date, "%Y")
   data$index_year <- factor(years, levels = sort(unique(years)))
   if (nlevels(data$index_year) > 1L) {
@@ -129,8 +135,14 @@ make_endpoint <- function(data, outcome) {
   data$eligible <- TRUE
 
   if (outcome$family == "death") {
-    data$time <- data$followup
+    landmark_days <- if (is.null(outcome$landmark_days)) 0 else outcome$landmark_days
+    data$landmark_days <- rep(landmark_days, nrow(data))
+    data$analysis_origin_date <- data$dementia_index_date + landmark_days
+    data$time <- data$followup - landmark_days
     data$event <- data$death_event
+    # Deaths and censoring on the landmark have no subsequent follow-up.
+    # Keep their rows for the flow counts, and exclude them before modelling.
+    if (landmark_days > 0) data$eligible <- data$followup > landmark_days
   } else {
     # Composites use any prior history and the earliest post-index event.
     pre_index_event_dates <- data[paste0(outcome$prefixes, "_pre_dem_eventdate")]
@@ -223,12 +235,43 @@ model_report <- function(cohort, sample, n_missing, outcome, comparison,
     outcome = outcome$id, comparison = paste0(comparison, "_vs_A"),
     adjustment = adjustment, adjustment_label = adjustment_label(adjustment), method = method,
     n_comparison = nrow(cohort$data),
-    n_excluded_history = sum(!cohort$data$eligible),
+    analysis_plan = "v3.1",
+    analysis_type = if (outcome$family == "death" &&
+      !is.null(outcome$landmark_days) && outcome$landmark_days > 0) {
+      "landmark_sensitivity"
+    } else {
+      "primary"
+    },
+    landmark_days = if (outcome$family == "death" &&
+      !is.null(outcome$landmark_days)) {
+      outcome$landmark_days
+    } else {
+      0
+    },
+    time_scale = mortality_time_scale(if (outcome$family == "death" &&
+      !is.null(outcome$landmark_days)) {
+      outcome$landmark_days
+    } else {
+      0
+    }),
+    n_excluded_history = if (outcome$family == "death") 0L else sum(!cohort$data$eligible),
     n_excluded_zero_time = sum(cohort$data$eligible & !cohort$include),
+    n_excluded_landmark_deaths = if (outcome$family == "death") {
+      sum(!cohort$data$eligible & cohort$data$event == 1)
+    } else {
+      0L
+    },
+    n_excluded_landmark_censored = if (outcome$family == "death") {
+      sum(!cohort$data$eligible & cohort$data$event == 0)
+    } else {
+      0L
+    },
+    n_eligible_before_missing = nrow(cohort$candidates),
     n_zero_time_censored = sum(sample$time == 0 & censored),
     n_excluded_missing = n_missing,
     n = nrow(sample), n_A = sum(sample$exposure == "A"),
     n_exposed = sum(sample$exposure == comparison),
+    person_years = sum(sample$time) / 365.25,
     events = sum(sample$event),
     events_A = sum(sample$event[sample$exposure == "A"]),
     events_exposed = sum(sample$event[sample$exposure == comparison]),
@@ -249,7 +292,3 @@ model_report <- function(cohort, sample, n_missing, outcome, comparison,
     status = "ok", notes = "", stringsAsFactors = FALSE
   )
 }
-
-
-
-

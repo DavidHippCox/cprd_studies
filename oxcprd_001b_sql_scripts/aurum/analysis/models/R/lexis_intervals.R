@@ -1,6 +1,6 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan versions: v2 and v3
+# analysis plan version: v3.1 mortality
 # Attained-age calculations and patient-to-interval transformations.
 # Loaded by ../load_models.R. Do not source other implementation files here.
 
@@ -26,35 +26,10 @@ mortality_age_days <- function(age, birth_year) {
 # Prepare patient covariates and index age before constructing model intervals.
 # Input and output each contain one row per patient; time remains in days.
 prepare_mortality_lexis <- function(data, config) {
-  date_columns <- c(
-    "dementia_index_date", "earliest_4", "merged_death",
-    "yob_date", unname(config$baseline_dates)
-  )
-  data[date_columns] <- lapply(data[date_columns], as.Date)
-  numeric_columns <- c("b2_flag", "age_at_dementia_index", unname(config$numeric_fields))
-  data[numeric_columns] <- lapply(data[numeric_columns], as.numeric)
-  data$sex <- factor(data$gender, c(1, 2), c("Male", "Female"))
-  data$ethnicity <- factor(
-    data$ethnic_6, c(4, 1, 2, 3, 5, 6),
-    c("White", "Asian", "Black", "Mixed", "Other", "Unknown")
-  )
-  data$imd <- factor(data$imd_2019_quintile, 1:5)
-  data$smoking <- factor(
-    data$smoking_status,
-    c("non-smoker", "current-smoker", "ex-smoker")
-  )
-  # select fields for different adjustment levels
-  data$index_year <- factor(format(data$dementia_index_date, "%Y"))
-  for (column_name in names(config$numeric_fields)) {
-    data[[column_name]] <- data[[config$numeric_fields[[column_name]]]]
-  }
-  for (column_name in names(config$baseline_dates)) {
-    data[[column_name]] <- as.integer(!is.na(data[[config$baseline_dates[[column_name]]]]))
-  }
-  # fields in all adjustment levels
-  data$followup <- as.numeric(data$earliest_4 - data$dementia_index_date)
-  data$death_event <- as.integer(!is.na(data$merged_death) &
-    data$merged_death == data$earliest_4)
+  data <- prepare_data(data, config)
+  require_columns(data, "yob_date")
+  data$yob_date <- as.Date(data$yob_date)
+  if (anyNA(data$yob_date)) stop("Lexis analysis requires a birth year for every patient.")
   index_calendar_age <- as.integer(format(data$dementia_index_date, "%Y")) -
     as.integer(format(data$yob_date, "%Y"))
   data$attained_age_band <- cut(index_calendar_age, config$age_breaks, right = FALSE)
@@ -63,11 +38,14 @@ prepare_mortality_lexis <- function(data, config) {
 
 # Transform patient follow-up into contiguous attained-age model intervals.
 # Events belong only to the terminal interval; boundary events use (start,stop].
-# Preserve the existing -0.5-day first-start convention and row ordering.
+# Diagnosis-origin runs keep -0.5-day entry; landmark entry starts at zero.
 expand_mortality_lexis <- function(data, age_breaks) {
   data$lexis_patient <- seq_len(nrow(data))
   data$birth_year <- as.integer(format(data$yob_date, "%Y"))
-  data$index_day <- as.numeric(data$dementia_index_date)
+  origin_date <- if ("analysis_origin_date" %in% names(data)) {
+    data$analysis_origin_date
+  } else data$dementia_index_date
+  data$index_day <- as.numeric(origin_date)
   data$age_start <- mortality_calendar_age(data$index_day, data$birth_year)
   data$age_stop <- mortality_calendar_age(data$index_day + data$time, data$birth_year)
   positive_followup_patients <- data[data$time > 0, , drop = FALSE]
@@ -88,10 +66,15 @@ expand_mortality_lexis <- function(data, age_breaks) {
     interval_model_rows$age_stop,
     interval_model_rows$birth_year
   ) - interval_model_rows$index_day)
-  # The negative first start also represents patients censored on day zero.
-  # This half-day entry convention changes no observed death/censor dates. # ASK MC
+  # Only diagnosis-origin runs retain zero-time censoring. Landmark runs
+  # require positive residual follow-up and enter at the landmark itself.
   is_first_interval <- !duplicated(interval_model_rows$lexis_patient)
-  interval_model_rows$tstart[is_first_interval] <- -0.5
+  landmark_days <- if ("landmark_days" %in% names(interval_model_rows)) {
+    interval_model_rows$landmark_days
+  } else rep(0, nrow(interval_model_rows))
+  interval_model_rows$tstart[is_first_interval] <- ifelse(
+    landmark_days[is_first_interval] > 0, 0, -0.5
+  )
   interval_model_rows$attained_age_band <- cut(interval_model_rows$age_start, age_breaks, right = FALSE)
   interval_model_rows <- interval_model_rows[order(interval_model_rows$lexis_patient, interval_model_rows$tstart), , drop = FALSE]
   rownames(interval_model_rows) <- NULL

@@ -1,7 +1,7 @@
 # OXCPRD_001B Aurum analyses [Work in process]
 
-V3 mortality includes AFT and Lexis Cox models. Other outcome models and
-preprocessing remain v2. See the [v3 plan](models/docs/statistical_specification.md#analyses) and
+V3.1 mortality includes AFT and Lexis Cox models. Other outcome models and
+preprocessing remain v2. See the [v3.1 plan](models/docs/statistical_specification.md#analyses) and
 [model guide](models/README.md) for methods and configuration.
 
 ## Setup
@@ -30,9 +30,10 @@ Descriptives retain their separate entry script:
 
 | Workflow | Load script | Configuration / main function | Default output |
 |---|---|---|---|
-| V3 AFT mortality | `models/load_models.R` | `mortality_aft_config()` / `mortality_aft_main()` | `models/model_results/<timestamp>_v3_aft` |
-| V3 Lexis mortality | `models/load_models.R` | `mortality_lexis_config()` / `mortality_lexis_main()` | `models/model_results/<timestamp>_v3_lexis` |
-| V2 outcomes | `models/load_models.R` | `model_config()` / `model_main()` | `models/model_results/<timestamp>` |
+| V3.1 standard Cox mortality | `models/load_models.R` | `mortality_cox_config()` / `mortality_cox_main()` | `models/model_results/<timestamp>_v3_1_cox` |
+| V3.1 AFT mortality | `models/load_models.R` | `mortality_aft_config()` / `mortality_aft_main()` | `models/model_results/<timestamp>_v3_1_aft` |
+| V3.1 Lexis mortality | `models/load_models.R` | `mortality_lexis_config()` / `mortality_lexis_main()` | `models/model_results/<timestamp>_v3_1_lexis` |
+| Outcomes; v3.1 mortality | `models/load_models.R` | `model_config()` / `model_main()` | `models/model_results/<timestamp>_v3_1` |
 | Descriptives | `descriptives/distributions.R` | `distribution_config()` / `distribution_main()` | `descriptives/distribution_results/<timestamp>` |
 
 ```r
@@ -60,12 +61,14 @@ path to the supplied directory. Choose a fresh output directory before refitting
 
 | Saved fits | Curve exporter |
 |---|---|
-| V3 AFT | `export_mortality_aft_curves(run_dir)` |
-| V3 Lexis | `export_mortality_lexis_curves(run_dir)` |
+| V3.1 AFT | `export_mortality_aft_curves(run_dir)` |
+| V3.1 Lexis | `export_mortality_lexis_curves(run_dir)` |
 | V2 Cox | `export_adjusted_curves(run_dir)` |
 
 Use `export_ph_plots(run_dir)` for Cox PH plots. Exporters can overwrite plots;
 they do not update fitted samples. Runs save settings, source metadata when
-available, `run_info.csv`, `sessionInfo.txt` and a model-job manifest. New V3
-settings, run information, estimates and diagnostics identify `analysis_variant`
-as `v3_aft` or `v3_lexis`, with `analysis_plan = "v3"` for both.
+available, `run_info.csv`, `sessionInfo.txt` and a model-job manifest.
+V3.1 includes recognition site in every fully adjusted model. Mortality also
+records its method and landmark origin.
+Each runner also writes a separate `landmark_365d/` mortality sensitivity by
+default.

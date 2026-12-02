@@ -1,6 +1,6 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan versions: v2 and v3
+# analysis plan versions: v2, v3 and v3.1
 # Model manifests, archive paths and CSV/RDS/PDF export operations.
 # Loaded by ../load_models.R. Do not source other implementation files here.
 
@@ -25,10 +25,16 @@ save_curve_pdf <- function(curve, path) {
 }
 
 save_curve_files <- function(curve, prefix) {
+  time_context <- curve_time_context(metadata = curve$metadata, outcome = curve)
+  for (field in names(time_context)) curve[[field]] <- time_context[[field]]
   saveRDS(curve, paste0(prefix, ".rds"))
   for (name in c("estimates", "timepoints", "risk_table", "median_survival")) {
     if (!is.null(curve[[name]])) {
-      utils::write.csv(curve[[name]], paste0(prefix, "_", name, ".csv"),
+      curve_table <- curve[[name]]
+      for (field in c("landmark_days", "analysis_type", "time_origin")) {
+        curve_table[[field]] <- rep(time_context[[field]], nrow(curve_table))
+      }
+      utils::write.csv(curve_table, paste0(prefix, "_", name, ".csv"),
         row.names = FALSE, na = ""
       )
     }
@@ -252,7 +258,7 @@ export_mortality_aft_curves <- function(run_dir, output_dir = run_dir, config = 
   invisible(NULL)
 }
 
-# Regenerate v3 curves from archived counting-process fits, using the original
+# Regenerate v3/v3.1 curves from archived counting-process fits, using the original
 # run settings by default. The v2 exporter assumes time-fixed covariates.
 export_mortality_lexis_curves <- function(
   run_dir, output_dir = run_dir, config = NULL

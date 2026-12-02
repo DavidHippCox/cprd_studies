@@ -27,6 +27,15 @@ model_main <- function(
   run_models(prepared_patients, config, output_dir, allow_existing = allow_existing)
 }
 
+# Mortality-only baseline-age Cox entry point for the v3.1 plan.
+mortality_cox_main <- function(
+  output_dir = config$output_dir, config = mortality_cox_config(), data = NULL,
+  settings = database_settings(), allow_existing = FALSE
+) {
+  model_main(output_dir = output_dir, config = config, data = data,
+    settings = settings, allow_existing = allow_existing)
+}
+
 # Fit from prepare_data() output or readRDS("analysis_data.rds").
 # New fits require a fresh results directory unless reuse is explicitly requested.
 # Input: prepared patient rows from prepare_data(), with age-centre metadata.
@@ -63,8 +72,11 @@ run_models <- function(
   model_progress("Results folder: ", normalizePath(output_dir, mustWork = FALSE))
   write_run_metadata(
     output_dir, config, input_source = attr(prepared_patients, "input_source"),
-    run_info = data.frame( age_centre = age_centre, n_input = nrow(prepared_patients),
-      created = as.character(Sys.time()) ) )
+    run_info = data.frame(age_centre = age_centre, n_input = nrow(prepared_patients),
+      analysis_plan = config$analysis_plan,
+      mortality_landmark_days = mortality_landmark_days(config),
+      mortality_time_scale = mortality_time_scale(mortality_landmark_days(config)),
+      created = as.character(Sys.time())))
   model_jobs_table <- write_model_jobs(model_jobs_table, output_dir, na = "")
   if (config$save_input) {
     model_progress("Saving prepared cohort to analysis_data.rds.")
@@ -117,6 +129,9 @@ run_models <- function(
             model_jobs_table$method[job_index],
             model_covariates
           )
+          model_report_record$analysis_variant <- if (outcome_definition$family == "death") {
+            "v3.1_cox"
+          } else "v3.1_outcomes"
           model_result <- fit_and_save_model(
             analysis_sample$analysis_patients, model_covariates, model_report_record, output_dir,
             config, age_centre
@@ -144,6 +159,9 @@ run_models <- function(
     any(descriptive_curve_diagnostics$status != "ok")) {
     model_progress("Some curve exports failed; review curve_diagnostics.csv.")
   }
+  landmark_results <- run_landmark_sensitivity(prepared_patients, config,
+    output_dir, allow_existing, run_models)
+  if (!is.null(landmark_results)) output_tables$landmark <- landmark_results
   invisible(output_tables)
 }
 
@@ -159,6 +177,7 @@ fit_and_save_model <- function(sample, covariates, report, output_dir, config, a
     sep = " / "
   )
   coefficient_metadata <- report[c(
+    "analysis_plan", "analysis_variant", "analysis_type", "landmark_days", "time_scale",
     "outcome", "comparison", "adjustment", "adjustment_label", "method",
     "variance_method"
   )]

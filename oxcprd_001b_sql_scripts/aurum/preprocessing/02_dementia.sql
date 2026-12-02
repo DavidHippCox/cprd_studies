@@ -44,6 +44,7 @@ CREATE TABLE preproc_dementia_events (
   eventdate DATE NOT NULL,
   source_id TINYINT UNSIGNED NOT NULL,
   medcodeid BIGINT UNSIGNED NULL,
+  prodcodeid BIGINT UNSIGNED NULL,
   icd10 VARCHAR(9) NULL,
   specificity TINYINT UNSIGNED NOT NULL,
   CHECK (specificity IN (1, 2))
@@ -73,12 +74,15 @@ WHERE
   AND o.obstypeid <> 4;
 
 INSERT INTO
-  preproc_dementia_events (patid, eventdate, source_id, medcodeid, icd10, specificity)
+  preproc_dementia_events (
+    patid, eventdate, source_id, medcodeid, prodcodeid, icd10, specificity
+  )
 SELECT
   d.patid,
   d.issuedate,
   2,
   NULL,
+  d.prodcodeid,
   NULL,
   1
 FROM

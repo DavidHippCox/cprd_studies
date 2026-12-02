@@ -55,9 +55,10 @@ through its configuration and actual main function:
 
 | Analysis | Configuration | Main function | Prepared-data runner |
 |---|---|---|---|
-| v2 outcomes | `model_config()` | `model_main()` | `run_models()` |
-| v3 AFT mortality | `mortality_aft_config()` | `mortality_aft_main()` | `run_mortality_aft()` |
-| v3 Lexis mortality | `mortality_lexis_config()` | `mortality_lexis_main()` | `run_mortality_lexis()` |
+| v3.1 outcomes | `model_config()` | `model_main()` | `run_models()` |
+| v3.1 standard Cox mortality | `mortality_cox_config()` | `mortality_cox_main()` | `run_models()` |
+| v3.1 AFT mortality | `mortality_aft_config()` | `mortality_aft_main()` | `run_mortality_aft()` |
+| v3.1 Lexis mortality | `mortality_lexis_config()` | `mortality_lexis_main()` | `run_mortality_lexis()` |
 
 The main functions read raw database rows when `data` is `NULL`, prepare those
 patients and call the corresponding prepared-data runner.
@@ -67,19 +68,25 @@ patients and call the corresponding prepared-data runner.
 Run the relevant example after loading the functions:
 
 ```r
-# v2 outcome models, including configured sensitivity analyses.
+# Standard Cox mortality, including the day-365 landmark sensitivity.
+cox_settings <- mortality_cox_config()
+cox_results <- mortality_cox_main(config = cox_settings)
+```
+
+```r
+# Outcomes: every fully adjusted model includes recognition site.
 outcome_settings <- model_config()
 outcome_results <- model_main(config = outcome_settings)
 ```
 
 ```r
-# v3 AFT mortality: Weibull, lognormal and log-logistic distributions.
+# v3.1 AFT mortality: Weibull, lognormal and log-logistic distributions.
 aft_settings <- mortality_aft_config()
 aft_results <- mortality_aft_main(config = aft_settings)
 ```
 
 ```r
-# v3 mortality Cox with changing attained-age bands.
+# v3.1 mortality Cox with changing attained-age bands.
 lexis_settings <- mortality_lexis_config()
 lexis_results <- mortality_lexis_main(config = lexis_settings)
 ```
@@ -94,8 +101,10 @@ aft_settings$output_dir <- "K:/path/to/a/new/aft_results"
 aft_results <- mortality_aft_main(config = aft_settings)
 ```
 
-Default results are under `models/model_results/`: `<timestamp>` for v2,
-`<timestamp>_v3_aft` for AFT and `<timestamp>_v3_lexis` for Lexis. Each call
+Default results are under `models/model_results/`: `<timestamp>_v3_1`
+for the outcome workflow, and `<timestamp>_v3_1_cox`,
+`<timestamp>_v3_1_aft`, or `<timestamp>_v3_1_lexis` for mortality-only runs.
+Each call
 requires a new output directory unless `allow_existing = TRUE` is deliberately
 supplied. Reusing a directory can retain files from a previous run.
 
@@ -105,7 +114,37 @@ For a non-interactive run without a launcher file:
 Rscript -e "source('oxcprd_001b_sql_scripts/aurum/analysis/models/load_models.R'); mortality_aft_main()"
 ```
 
+## Landmark sensitivity
+
+All three mortality methods run the primary analysis and a
+separate sensitivity in `landmark_365d/` with results found in tables as `results$landmark`.
+
+
+Deaths/censoring on or before day 365 are excluded from landmark entrants,
+risk tables and standardisation. Follow-up is measured after day 365; AFT
+time ratios refer to remaining survival. Covariates and exposure stay at
+diagnosis, while Lexis attained age advances to the new entry date.
+
+```r
+cox_settings <- mortality_cox_config()
+cox_settings$mortality_landmark_sensitivity_days <- NULL # Primary only.
+# Or choose another prespecified sensitivity day:
+cox_settings$mortality_landmark_sensitivity_days <- 365
+```
+
+To run only the sensitivity in a fresh directory, set
+`config$mortality_landmark_days <- 365` and
+`config$mortality_landmark_sensitivity_days <- NULL`.
+A positive current landmark never spawns another sensitivity.
+The default is 365 elapsed days, not a calendar anniversary. Years in curves
+and person-time still use 365.25 days per year.
+
 ## Use supplied data
+
+All workflows expect `rec_site` as a shared baseline field, with values
+`primary` or `hes` (missing values remain missing). It is required in the
+input even when only unadjusted models are selected. Only fully adjusted
+formulas include it.
 
 Pass raw rows with the required database-view columns to bypass the database
 read. Derivation and selection still occur inside the main function:
@@ -123,7 +162,7 @@ prepared_patients <- readRDS("K:/path/to/completed_run/analysis_data.rds")
 aft_results <- run_mortality_aft(prepared_patients, config = aft_settings)
 ```
 
-Prepared patients must match the chosen analysis settings. V2 and AFT use
+Prepared patients must match the chosen analysis settings. Standard Cox and AFT use
 `prepare_data()`; Lexis uses `prepare_mortality_lexis()` before its runner.
 Sample selection and Lexis interval expansion remain part of the runner.
 
@@ -154,14 +193,17 @@ coefficients or curves.
 Load definitions, then use the exporter corresponding to the saved models:
 
 ```r
-export_adjusted_curves(v2_run_directory)
+export_adjusted_curves(cox_run_directory)
 export_mortality_aft_curves(aft_run_directory)
 export_mortality_lexis_curves(lexis_run_directory)
 export_ph_plots(cox_run_directory)
 ```
 
 The run must contain its current `model_jobs.csv`, saved models and settings.
-Exporters use the saved configuration by default. They can overwrite generated
+Exporters use the saved configuration by default. Pass the run directory
+(e.g. `file.path(cox_run_directory, "landmark_365d")`) to regenerate landmark
+curves. Archived origins and selected patients determine the curve context.
+They can overwrite generated
 figures and tables; they do not refit models or change the selected patients.
 For one saved curve:
 

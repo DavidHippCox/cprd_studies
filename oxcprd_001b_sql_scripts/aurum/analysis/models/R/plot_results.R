@@ -1,6 +1,6 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan versions: v2 and v3
+# analysis plan versions: v2, v3 and v3.1
 # Survival and diagnostic figures; numerical estimates are supplied by callers.
 # Loaded by ../load_models.R. Do not source other implementation files here.
 
@@ -10,6 +10,7 @@ plot_saved_curve <- function(curve) {
   if (!curve$method %in% c("km", "adjusted_cox", "adjusted_aft")) {
     stop("Supply a mortality KM, Cox or AFT survival curve.")
   }
+  time_context <- curve_time_context(metadata = curve$metadata, outcome = curve)
   is_standardised <- curve$method %in% c("adjusted_cox", "adjusted_aft")
   is_net_survival <- is_standardised && curve$outcome != "death"
   curve_colours <- curve$plot_settings$curve_colours
@@ -40,6 +41,10 @@ plot_saved_curve <- function(curve) {
   } else {
     "all eligible patients"
   })
+  if (time_context$landmark_days > 0) {
+    subtitle <- paste0(subtitle, ";\nalive and followed beyond day ",
+      time_context$landmark_days, " (landmark sensitivity)")
+  }
   legend_title <- if (curve$confidence_intervals) {
     paste0(format(100 * confidence_level), "% pointwise CIs")
   } else {
@@ -47,10 +52,12 @@ plot_saved_curve <- function(curve) {
   }
   ylab <- if (is_net_survival) {
     "Net event-free survival probability"
+  } else if (time_context$landmark_days > 0) {
+    "Conditional survival probability"
   } else {
     "Survival probability"
   }
-  xlab <- "Years since dementia index"
+  xlab <- time_context$time_axis_label
 
   if (is_standardised) {
     # Plot the already averaged survival probabilities and pointwise limits.
@@ -141,10 +148,14 @@ ph_plot_context <- function(metadata) {
   } else {
     metadata$adjustment_label
   }
-  paste(gsub("_", " ", metadata$outcome), gsub("_", " ", metadata$comparison),
-    label,
-    sep = " | "
-  )
+  context <- paste(gsub("_", " ", metadata$outcome),
+    gsub("_", " ", metadata$comparison), label, sep = " | ")
+  time_context <- curve_time_context(metadata = metadata)
+  if (time_context$landmark_days > 0) {
+    context <- paste0(context, " | day-", time_context$landmark_days,
+      " landmark sensitivity")
+  }
+  context
 }
 
 # Retain transformed spacing; map day labels using the saved event times.
@@ -162,7 +173,8 @@ ph_time_scale <- function(one) {
 }
 
 # Both views use the same full-range axes. All finite residuals are retained.
-ph_plot_panel <- function(one, fit, term, label, residuals, settings) {
+ph_plot_panel <- function(one, fit, term, label, residuals, settings,
+                          time_origin = "Days since dementia index") {
   coefficient <- fit$assign[[term]]
   multiple <- length(coefficient) > 1L
   reference <- if (multiple) 1 else unname(stats::coef(fit)[coefficient])
@@ -197,10 +209,10 @@ ph_plot_panel <- function(one, fit, term, label, residuals, settings) {
       title = paste(strwrap(label, width = 40), collapse = "\n"),
       subtitle = paste0(status, " | PH p: ", ph_p_label(p)),
       x = switch(one$transform,
-        km = "Days since dementia index\n(KM-transformed spacing)",
-        identity = "Days since dementia index",
-        log = "Days since dementia index (log scale)",
-        paste("Days since dementia index\n(", one$transform, "-transformed spacing)", sep = "")
+        km = paste0(time_origin, "\n(KM-transformed spacing)"),
+        identity = time_origin,
+        log = paste0(time_origin, " (log scale)"),
+        paste0(time_origin, "\n(", one$transform, "-transformed spacing)")
       ),
       y = if (multiple) {
         "Multiplier of fitted term effect"
@@ -244,6 +256,7 @@ ph_plot_panel <- function(one, fit, term, label, residuals, settings) {
 save_ph_plot <- function(test, path, fit, metadata = NULL, residuals = FALSE,
                          config = model_config()) {
   labels <- config$covariate_labels
+  time_context <- curve_time_context(metadata = metadata)
   groups <- levels(fit$model$exposure)
   labels["exposure"] <- paste("Exposure:", groups[2L], "versus", groups[1L])
   terms <- colnames(test$y)
@@ -279,7 +292,8 @@ save_ph_plot <- function(test, path, fit, metadata = NULL, residuals = FALSE,
     panels <- lapply(indices, function(i) {
       term <- terms[i]
       label <- if (term %in% names(labels)) labels[[term]] else gsub("_", " ", term)
-      ph_plot_panel(test[i], fit, term, label, residuals, config$plot_settings)
+      ph_plot_panel(test[i], fit, term, label, residuals, config$plot_settings,
+        time_origin = time_context$time_origin)
     })
     if (length(panels) == 1L) panels[[2L]] <- cowplot::ggdraw()
     page <- cowplot::plot_grid(

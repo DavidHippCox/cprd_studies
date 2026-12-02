@@ -1,8 +1,46 @@
 # Authored by David Hippisley-Cox
 # project: aurum_oxcprd_001b
-# analysis plan versions: v2 and v3
+# analysis plan versions: v2, v3 and v3.1
 # Survival probabilities, standardisation and curve uncertainty.
 # Loaded by ../load_models.R. Do not source other implementation files here.
+
+# Saved fit metadata determines the time origin during re-export. Older archives
+# have no landmark field and retain their original diagnosis-based time scale.
+curve_time_context <- function(metadata = NULL, outcome = NULL, cohort = NULL) {
+  declared_days <- metadata$landmark_days
+  if (is.null(declared_days)) declared_days <- outcome$landmark_days
+  cohort_days <- unique(cohort$landmark_days)
+  if (length(cohort_days) &&
+    (length(cohort_days) != 1L || anyNA(cohort_days))) {
+    stop("A curve cohort must have one nonmissing landmark time.")
+  }
+  if (is.null(declared_days)) {
+    declared_days <- if (length(cohort_days)) cohort_days else 0
+  }
+  days <- as.numeric(declared_days)
+  if (length(days) != 1L || !is.finite(days) || days < 0 ||
+    days != floor(days)) {
+    stop("Curve landmark_days must be one nonnegative integer.")
+  }
+  if (length(cohort_days) && days != cohort_days) {
+    stop("Saved model and curve cohort landmark times do not match.")
+  }
+  list(
+    landmark_days = days,
+    analysis_type = if (days > 0) "landmark_sensitivity" else "primary",
+    time_origin = mortality_time_scale(days),
+    time_axis_label = mortality_time_axis_label(days)
+  )
+}
+
+mortality_curve_estimand <- function(landmark_days) {
+  if (landmark_days > 0) {
+    paste0("All-cause survival after day-", landmark_days,
+      " landmark, conditional on survival and observation through the landmark")
+  } else {
+    "All-cause survival"
+  }
+}
 
 # These counts describe the actual exposure groups, not the hypothetical
 # populations used for standardisation. A patient exiting exactly at t is
@@ -94,6 +132,7 @@ kaplan_meier_curve <- function(data, outcome, comparison, config) {
   if (outcome$family != "death") {
     stop("Descriptive curves support mortality only; use a fully adjusted Cox model for nonfatal outcomes.")
   }
+  time_context <- curve_time_context(outcome = outcome, cohort = data)
   confidence_level <- config$curve_conf_level
   survival_formula <- model_formula(character(), "Surv(time, event)")
   fit <- ggsurvfit::survfit2(
@@ -113,8 +152,9 @@ kaplan_meier_curve <- function(data, outcome, comparison, config) {
     conf_low = as.vector(survival_quantiles$lower),
     conf_high = as.vector(survival_quantiles$upper)
   )
-  list(
+  c(time_context, list(
     fit = fit, method = "km",
+    estimand = mortality_curve_estimand(time_context$landmark_days),
     formula = paste(deparse(survival_formula), collapse = " "),
     outcome = outcome$id, comparison = comparison,
     sample = "all eligible patients before covariate complete-case exclusions",
@@ -126,7 +166,7 @@ kaplan_meier_curve <- function(data, outcome, comparison, config) {
     risk_table = curve_risk_table(data, axis_years),
     median_survival = median_survival, maximum_years = maximum_years,
     plot_settings = config$plot_settings["curve_colours"]
-  )
+  ))
 }
 
 # Shared by the fixed-covariate Cox and attained-age Lexis predictions.
@@ -307,14 +347,15 @@ adjusted_survival_curve <- function(saved, config = model_config()) {
     fit, standardisation_data, curve_times$prediction_days, confidence_level
   )
   is_mortality <- metadata$outcome == "death"
-  list(
+  time_context <- curve_time_context(metadata = metadata)
+  c(time_context, list(
     method = "adjusted_cox", outcome = metadata$outcome,
     comparison = sub("_vs_A$", "", metadata$comparison),
     adjustment = metadata$adjustment,
     adjustment_label = adjustment_label(metadata$adjustment),
     formula = paste(deparse(stats::formula(fit)), collapse = " "),
     estimand = if (is_mortality) {
-      "All-cause survival"
+      mortality_curve_estimand(time_context$landmark_days)
     } else {
       "Net event-free survival (death censored)"
     },
@@ -341,10 +382,10 @@ adjusted_survival_curve <- function(saved, config = model_config()) {
     maximum_years = curve_times$maximum_days / 365.25,
     metadata = metadata, age_centre = saved$age_centre,
     plot_settings = config$plot_settings["curve_colours"]
-  )
+  ))
 }
 
-# Marginal AFT mortality survival estimates (v3) ----------------------------
+# Marginal AFT mortality survival estimates (v3/v3.1) ----------------------------
 # Predict survival from each fitted AFT distribution on the log-time scale.
 # As for Cox standardisation, change exposure for the same cohort and
 # average the individual survival probabilities once per patient. These AFT
@@ -395,6 +436,8 @@ mortality_aft_survival_curve <- function(saved, config) {
   standardisation_cohort <- saved$cohort
   metadata <- saved$metadata
   distribution <- saved$distribution
+  time_context <- curve_time_context(metadata = metadata,
+    cohort = standardisation_cohort)
   curve_times <- standardised_curve_times(standardisation_cohort, config)
   survival_estimates <- standardised_mortality_aft_estimates(
     fit, standardisation_cohort, curve_times$prediction_days, distribution
@@ -403,7 +446,7 @@ mortality_aft_survival_curve <- function(saved, config) {
     weibull = "Weibull", lognormal = "Lognormal",
     loglogistic = "Log-logistic"
   )
-  list(
+  c(time_context, list(
     method = "adjusted_aft", outcome = "death",
     comparison = sub("_vs_A$", "", metadata$comparison),
     adjustment = metadata$adjustment,
@@ -411,7 +454,7 @@ mortality_aft_survival_curve <- function(saved, config) {
     distribution = distribution,
     distribution_label = unname(distribution_labels[distribution]),
     formula = paste(deparse(stats::formula(fit)), collapse = " "),
-    estimand = "All-cause survival",
+    estimand = mortality_curve_estimand(time_context$landmark_days),
     sample = paste(
       "complete-case cohort used for the AFT model:",
       adjustment_label(metadata$adjustment)
@@ -436,7 +479,7 @@ mortality_aft_survival_curve <- function(saved, config) {
     maximum_years = curve_times$maximum_days / 365.25,
     metadata = metadata,
     plot_settings = config$plot_settings["curve_colours"]
-  )
+  ))
 }
 
 # Input: a Lexis Cox fit and one standardisation row per patient.
@@ -573,17 +616,19 @@ mortality_lexis_survival_curve <- function(saved, config) {
     stop("Curve age_breaks must match the saved model.")
   }
   standardisation_cohort <- saved$cohort
+  time_context <- curve_time_context(metadata = metadata,
+    cohort = standardisation_cohort)
   curve_times <- standardised_curve_times(standardisation_cohort, config)
   survival_estimates <- standardised_mortality_lexis_estimates(
     fit, standardisation_cohort, curve_times$prediction_days, config$age_breaks
   )
-  list(
+  c(time_context, list(
     method = "adjusted_cox", outcome = "death",
     comparison = sub("_vs_A$", "", metadata$comparison),
     adjustment = metadata$adjustment,
     adjustment_label = adjustment_label(metadata$adjustment),
     formula = paste(deparse(stats::formula(fit)), collapse = " "),
-    estimand = "All-cause survival",
+    estimand = mortality_curve_estimand(time_context$landmark_days),
     sample = paste(
       "complete-case cohort used for the Cox model:",
       adjustment_label(metadata$adjustment)
@@ -605,5 +650,5 @@ mortality_lexis_survival_curve <- function(saved, config) {
     maximum_years = curve_times$maximum_days / 365.25,
     metadata = metadata,
     plot_settings = config$plot_settings["curve_colours"]
-  )
+  ))
 }

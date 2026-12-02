@@ -1,9 +1,12 @@
 # OXCPRD_001B [Work in process]
 
-**Analysis plan version:** v3 mortality (AFT and Lexis); other analyses remain v2.
+**Analysis plan version:** v3.1; recognition site is included in all fully adjusted models.
 
-V3 includes `v3_aft` (AFT with age at diagnosis) and `v3_lexis` (Cox with
-five-year attained-age expansion). See the [v3 mortality plan](analysis/models/docs/statistical_specification.md#analyses).
+V3.1 includes standard Cox with age at diagnosis, AFT, and Lexis Cox with
+five-year attained-age bands. All fully adjusted mortality and non-mortality
+models include recognition site. Mortality workflows run a separate day-365
+landmark sensitivity by default.
+See the [mortality specification](analysis/models/docs/statistical_specification.md#analyses).
 
 ## Summary
 
@@ -54,6 +57,7 @@ Run the scripts in the following order:
 ### Analysis
 
 27.  `analysis/descriptives/distributions.R`
-28.  `analysis/models/load_models.R`, then `model_main()` (v2 outcomes)
-29.  `mortality_aft_main()` after loading model definitions (`v3_aft` mortality)
-30.  `mortality_lexis_main()` after loading model definitions (`v3_lexis` mortality)
+28.  `analysis/models/load_models.R`, then `model_main()` (outcomes; mortality v3.1)
+29.  `mortality_cox_main()`, `mortality_aft_main()`, or `mortality_lexis_main()` for the selected v3.1 mortality method
+
+Each mortality workflow includes the separate landmark sensitivity.

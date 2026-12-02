@@ -1,8 +1,9 @@
-# Mortality Cox analysis with attained-age Lexis intervals (`v3_lexis`)
+# Mortality Cox analysis with attained-age Lexis intervals (`v3.1_lexis`)
 
-This is one of the two v3 all-cause mortality analyses, alongside
-[AFT with continuous baseline age](mortality_aft.md). The SQL cohort,
-exposures and other covariates remain those of v2. Compare B1 with A and
+This is a v3.1 all-cause mortality analysis, alongside standard Cox and
+[AFT with continuous baseline age](mortality_aft.md). The primary SQL cohort
+and exposures remain those of v2; fully adjusted mortality additionally
+includes recognition site. Compare B1 with A and
 B2 with A separately; A is the reference and B2 is a subset of B1.
 
 ## Age, time scale and fitting
@@ -30,6 +31,12 @@ Use the [shared mortality cohort rules](statistical_specification.md#shared-mort
 exclude index-day deaths and retain zero-time censoring without death.
 Complete-case selection occurs at patient level before interval expansion.
 
+The separate day-365 sensitivity includes only patients followed beyond day
+365. Intervals and prediction paths start at the attained age on that day,
+with initial `tstart = 0`, and use time since the landmark. Baseline
+covariates and exposure remain fixed at diagnosis. See the
+[landmark specification](statistical_specification.md#one-year-landmark-sensitivity).
+
 ## Run and reuse
 
 Follow the [running guide](running.md) for setup and data-source choices.
@@ -43,7 +50,7 @@ lexis_results <- mortality_lexis_main(config = lexis_settings)
 
 Loading defines functions only. Set `lexis_settings$output_dir` before the
 main call to choose a new results directory. The default is
-`models/model_results/<timestamp>_v3_lexis`.
+`models/model_results/<timestamp>_v3_1_lexis`.
 
 The main function reads `analysis_model`, including `yob_date`. Supply
 `data = raw_data` to avoid the database read. Use
@@ -70,7 +77,7 @@ export_ph_plots(lexis_run_directory)
 ```
 
 Use the matching saved-model exporter: `export_adjusted_curves()` is for
-fixed-covariate v2 Cox models. Lexis archives retain patient covariates
+fixed-covariate standard Cox models (v2 or v3.1). Lexis archives retain patient covariates
 and IDs, interval IDs, age boundaries and counting-process fits. Review
 patient/death/interval counts, original person-years, missingness, sparse
 age bands, convergence, PH tests and export failures.
@@ -98,12 +105,12 @@ before rerunning changed code.
 
 Choose which mortality variant is primary and how AFT distributions will
 be selected. Lexis and AFT differ in both model family and age adjustment;
-v2 Cox with continuous baseline age is a closer age-adjustment comparison
+Standard Cox with continuous baseline age is a closer age-adjustment comparison
 for the AFT models. Check patient IDs and death counts before comparing
 methods. Compare AFT AIC only within the same patient sample, comparison
 and adjustment, and not directly with Cox partial-likelihood AIC.
 
-The current v3 curves omit adjusted-curve uncertainty. Any addition of
+The current AFT/Lexis curves omit adjusted-curve uncertainty. Any addition of
 uncertainty calculations or nonlinear baseline-age sensitivity models is
 a scientific change separate from the directory reorganisation.
 
